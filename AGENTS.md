@@ -2,7 +2,7 @@
 
 ## Project Structure
 
-UCore is a freestanding RV64 kernel that boots through OpenSBI on QEMU’s `virt` machine. `src/kernel.c` contains the C entry point and SBI calls. `src/arch/riscv/boot.S` sets up the stack and enters C, while `src/arch/riscv/kernel.ld` defines the ELF entry point and memory layout. `SConstruct` builds the kernel. `tests/boot.sh` and `tests/boot.ps1` run the boot smoke test, and `doc/` explains the ELF format and OpenSBI handoff.
+UCore is a freestanding RV64 kernel that boots through OpenSBI on QEMU’s `virt` machine. `src/kernel.c` contains the C entry point and SBI calls. `src/arch/riscv/boot.S` sets up the stack and enters C, while `src/arch/riscv/kernel.ld` defines the ELF entry point and memory layout. `SConstruct` builds the kernel and separately links the apps in `usr/` into `build/usr/*.elf`. The kernel embeds the ELF files and starts each app using its ELF entry address. `tests/boot.sh` and `tests/boot.ps1` run the boot smoke test, and `doc/` explains the ELF format and OpenSBI handoff.
 
 ## Build, Run, and Test
 

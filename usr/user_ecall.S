@@ -1,4 +1,4 @@
-    .section .user.text, "ax", @progbits
+    .text
     .align 2
     .globl user_syscall
     .type user_syscall, @function

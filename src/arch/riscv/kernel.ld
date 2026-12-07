@@ -27,14 +27,6 @@ SECTIONS
         *(.rodata .rodata.*)
     } :text
 
-    /* 让用户代码和常量独占页面，以便单独设置 U 权限。 */
-    .user_text ALIGN(0x1000) : {
-        __user_text_start = .;
-        *(.user.text .user.rodata)
-        . = ALIGN(0x1000);
-        __user_text_end = .;
-    } :text
-
     /* 将可写段的起点对齐到 4 KiB 页边界。 */
     . = ALIGN(0x1000);
     __kernel_rw_start = .;
@@ -55,11 +47,6 @@ SECTIONS
         __stack_top = .;
     } :data
 
-    .user_stack ALIGN(0x1000) (NOLOAD) : {
-        __user_stack_start = .;
-        . += 4096;
-        __user_stack_top = .;
-    } :data
     __kernel_end = .;
 
     ASSERT((__kernel_start >> 21) == ((__kernel_end - 1) >> 21),

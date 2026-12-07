@@ -14,7 +14,7 @@ if compiler is None:
     print(f"Compiler not found: {compiler_name}. {setup}")
     Exit(1)
 
-arch_flags = ["-march=rv64imac_zicsr_zicntr", "-mabi=lp64", "-mcmodel=medany", "-mno-relax"]
+arch_flags = ["-march=rv64imac_zicsr_zicntr_zifencei", "-mabi=lp64", "-mcmodel=medany", "-mno-relax"]
 compile_flags = arch_flags + [
     "-msmall-data-limit=0", "-ffreestanding", "-fno-stack-protector", "-fno-pie",
     "-Wall", "-Wextra", "-O2", "-g",
@@ -31,12 +31,30 @@ env = Environment(
     # SCons may treat .S as .s on a case-insensitive filesystem.
     ASCOM="$ASPPCOM",
     LINK="$CC",
-    LINKFLAGS=arch_flags + ["-no-pie", "-nostdlib", "-Wl,--build-id=none", "-T", linker_script],
+    LINKFLAGS=arch_flags + ["-no-pie", "-nostdlib", "-Wl,--build-id=none"],
     OBJSUFFIX=".o",
     PROGSUFFIX="",
 )
 
 SConsignFile("build/.sconsign")
+app_linker_script = "usr/app.ld"
+app_env = env.Clone()
+app_env.Append(LINKFLAGS=["-T", app_linker_script])
+app_support = [
+    env.Object("build/usr/syscall.o", "usr/syscall.c"),
+    env.Object("build/usr/user_ecall.o", "usr/user_ecall.S"),
+]
+app_images = []
+for name in ("hello", "sleep", "shutdown"):
+    app_object = env.Object(f"build/usr/{name}.o", f"usr/{name}.c")
+    app = app_env.Program(f"build/usr/{name}.elf", [*app_support, app_object])
+    app_env.Depends(app, app_linker_script)
+    app_images.extend(app)
+
+embedded_apps = env.Object("build/user_images.o", "src/user_images.S")
+env.Depends(embedded_apps, app_images)
+
+env.Append(LINKFLAGS=["-T", linker_script])
 objects = [
     env.Object("build/boot.o", f"{riscv_dir}/boot.S"),
     env.Object("build/fdt.o", f"{riscv_dir}/fdt.c"),
@@ -45,13 +63,10 @@ objects = [
     env.Object("build/timer.o", f"{riscv_dir}/timer.c"),
     env.Object("build/trap.o", f"{riscv_dir}/trap.c"),
     env.Object("build/trap_entry.o", f"{riscv_dir}/trap.S"),
-    env.Object("build/user_ecall.o", f"{riscv_dir}/user_ecall.S"),
     env.Object("build/kernel.o", "src/kernel.c"),
+    env.Object("build/user_apps.o", "src/user_apps.c"),
+    embedded_apps,
     env.Object("build/kprintf.o", "src/kprintf.c"),
-    env.Object("build/user_hello.o", "src/user/hello.c"),
-    env.Object("build/user_sleep.o", "src/user/sleep.c"),
-    env.Object("build/user_shutdown.o", "src/user/shutdown.c"),
-    env.Object("build/user_syscall.o", "src/user/syscall.c"),
 ]
 kernel = env.Program("build/kernel.elf", objects)
 env.Depends(kernel, linker_script)

@@ -1,4 +1,5 @@
 #include "sv39.h"
+#include "../../user_apps.h"
 
 enum {
     PAGE_SHIFT = 12,
@@ -20,15 +21,13 @@ enum {
 extern const char __kernel_start[];
 extern const char __kernel_rw_start[];
 extern const char __kernel_end[];
-extern const char __user_text_start[];
-extern const char __user_text_end[];
-extern const char __user_stack_start[];
-extern const char __user_stack_top[];
 
 /* The linker keeps the boot image within one 2 MiB region. */
 static _Alignas(PAGE_SIZE) uint64_t level2[TABLE_ENTRIES];
 static _Alignas(PAGE_SIZE) uint64_t level1[TABLE_ENTRIES];
 static _Alignas(PAGE_SIZE) uint64_t level0[TABLE_ENTRIES];
+static _Alignas(PAGE_SIZE) uint64_t user_level1[TABLE_ENTRIES];
+static _Alignas(PAGE_SIZE) uint64_t user_level0[TABLE_ENTRIES];
 
 static unsigned int vpn_index(uintptr_t address, unsigned int level)
 {
@@ -45,10 +44,6 @@ uintptr_t sv39_init(void)
     const uintptr_t start = (uintptr_t)__kernel_start;
     const uintptr_t rw_start = (uintptr_t)__kernel_rw_start;
     const uintptr_t end = (uintptr_t)__kernel_end;
-    const uintptr_t user_text_start = (uintptr_t)__user_text_start;
-    const uintptr_t user_text_end = (uintptr_t)__user_text_end;
-    const uintptr_t user_stack_start = (uintptr_t)__user_stack_start;
-    const uintptr_t user_stack_top = (uintptr_t)__user_stack_top;
 
     /* Only level 0 holds leaf entries, so every mapped page is 4 KiB. */
     for (uintptr_t address = start; address < end; address += PAGE_SIZE) {
@@ -58,15 +53,23 @@ uintptr_t sv39_init(void)
         } else {
             flags |= PTE_WRITE | PTE_DIRTY;
         }
-        if ((address >= user_text_start && address < user_text_end) ||
-            (address >= user_stack_start && address < user_stack_top)) {
-            flags |= PTE_USER;
-        }
         level0[vpn_index(address, 0)] = make_pte(address, flags);
     }
 
     level1[vpn_index(start, 1)] = make_pte((uintptr_t)level0, PTE_VALID);
     level2[vpn_index(start, 2)] = make_pte((uintptr_t)level1, PTE_VALID);
+    const unsigned int user_flags = PTE_VALID | PTE_READ | PTE_USER | PTE_ACCESSED;
+    for (uintptr_t offset = 0; offset < USER_CODE_SIZE; offset += PAGE_SIZE) {
+        user_level0[vpn_index(USER_CODE_BASE + offset, 0)] =
+            make_pte((uintptr_t)user_code + offset, user_flags | PTE_EXECUTE);
+    }
+    for (uintptr_t i = 0; i < USER_STACK_COUNT; ++i) {
+        uintptr_t address = USER_STACK_BASE + i * USER_STACK_SIZE;
+        user_level0[vpn_index(address, 0)] =
+            make_pte((uintptr_t)user_stacks[i], user_flags | PTE_WRITE | PTE_DIRTY);
+    }
+    user_level1[vpn_index(USER_CODE_BASE, 1)] = make_pte((uintptr_t)user_level0, PTE_VALID);
+    level2[vpn_index(USER_CODE_BASE, 2)] = make_pte((uintptr_t)user_level1, PTE_VALID);
     return (uintptr_t)level2;
 }
 

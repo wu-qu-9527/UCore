@@ -1,10 +1,12 @@
 #ifndef UCORE_RISCV_TRAP_H
 #define UCORE_RISCV_TRAP_H
 
+#include <stdint.h>
+
 /* Install the direct S-mode trap entry for the boot hart. */
 void trap_init(void);
 
-/* Start an app at entry in U-mode and return its exit status. */
-long user_run(void (*entry)(void));
+/* Start an app in U-mode with the given entry and stack top, and return its exit status. */
+long user_run(uintptr_t entry, uintptr_t stack_top);
 
 #endif

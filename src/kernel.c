@@ -3,10 +3,7 @@
 #include "arch/riscv/sv39.h"
 #include "arch/riscv/trap.h"
 #include "kprintf.h"
-
-void user_hello_app(void);
-void user_sleep_app(void);
-void user_shutdown_app(void);
+#include "user_apps.h"
 
 enum riscv_privilege_mode {
     RISCV_PRIVILEGE_U = 0,
@@ -67,15 +64,5 @@ void kernel_main(unsigned long hart_id, const void *dtb)
     }
     kprintf("Sv39 enabled satp=0x%lx\n", (unsigned long)satp);
 
-    long status = user_run(user_hello_app);
-    kprintf("U-mode hello exited with status %ld\n", status);
-
-    status = user_run(user_sleep_app);
-    kprintf("U-mode sleep exited with status %ld\n", status);
-
-    status = user_run(user_shutdown_app);
-    kprintf("U-mode shutdown returned with status %ld\n", status);
-    for (;;) {
-        asm volatile("wfi");
-    }
+    user_apps_run();
 }
