@@ -9,7 +9,7 @@ flowchart LR
     C --> D["校验 ELF 并装入 PT_LOAD"]
     D --> E["建立或恢复任务上下文"]
     E --> F["sret 进入 U 态"]
-    F -->|让出或退出| G["返回任务管理器"]
+    F -->|时间片到期或退出| G["返回任务管理器"]
     G -->|还有 App| D
     G -->|全部退出| H["内核请求 OpenSBI 关机"]
 ```
@@ -38,11 +38,11 @@ SCons 分别生成 `build/usr/print_a.elf` 和 `build/usr/print_b.elf`。每次�
 
 `task_switch(current, next)` 保存当前的 `ra`、`sp` 和 `s0`–`s11`，恢复目标上下文，再用 `ret` 继续执行。任务入口调用 `user_run(entry, stack_top)`，汇编将 ELF 的 `e_entry` 写入 `sepc`，切到用户栈并执行 `sret`。用户程序的寄存器由 trap 路径保存和恢复。 [任务切换汇编](../src/arch/riscv/task_switch.S) · [特权级切换](07-riscv-privilege-switch.md)
 
-两个 App 各打印十次，每次打印后调用 `yield`。调用时，用户寄存器和返回地址保留在该任务的内核栈上。任务被重新标为就绪并切回管理器。下次选中该任务时，管理器重载它的代码，恢复内核上下文，任务再从 `ecall` 后继续执行。退出时任务记录状态并切回管理器；两个任务都退出后，内核调用 OpenSBI 关机。 [任务生命周期](../src/task.c) · [系统调用分发](../src/arch/riscv/trap.c)
+两个 App 各打印 10000 次。每次分派时，管理器用 SBI 设置 10 ms 时间片。时间片到期时，trap 入口将用户寄存器和 `sepc` 保存在该任务的内核栈上。任务被重新标为就绪并切回管理器。下次选中该任务时，管理器重载它的代码并恢复上下文，任务从被中断的位置继续执行。退出时任务记录状态并切回管理器；两个任务都退出后，内核调用 OpenSBI 关机。 [任务生命周期](../src/task.c) · [系统调用分发](../src/arch/riscv/trap.c)
 
 ## 验证
 
-在项目根目录构建并检查 ELF 头、程序头和入口符号。两个文件各自的 `Entry point address` 应与同一文件内 `user_main` 的地址一致。冒烟测试会检查两个 App 的串口输出顺序及 QEMU 是否正常退出。
+在项目根目录构建并检查 ELF 头、程序头和入口符号。两个文件各自的 `Entry point address` 应与同一文件内 `user_main` 的地址一致。冒烟测试使用 QEMU 虚拟指令计时，核对两个字符各出现 10000 次、两个任务发生抢占并恢复，以及 QEMU 正常退出。
 
 ```bash
 . ./env.sh

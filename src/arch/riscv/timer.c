@@ -2,11 +2,10 @@
 #include "sbi.h"
 #include "timer.h"
 
-#include <stdbool.h>
-
 enum {
     SSTATUS_SIE = 1 << 1,
     SIE_STIE = 1 << 5,
+    SLICE_TICKS = QEMU_VIRT_TIMEBASE_HZ / 100,
 };
 
 static struct {
@@ -17,6 +16,8 @@ static struct {
     volatile unsigned int ticks;
     volatile long status;
 } timer;
+
+static uint64_t slice_deadline;
 
 static uint64_t read_time(void)
 {
@@ -41,6 +42,35 @@ static void mask_timer_interrupt(void)
 {
     /* Clear sie.STIE to mask the supervisor timer source. */
     asm volatile("csrc sie, %0\n" :: "r"(SIE_STIE) : "memory");
+}
+
+long timer_resume_slice(void)
+{
+    long status = sbi_set_timer(slice_deadline);
+    if (status == 0) {
+        asm volatile("csrs sie, %0\n" :: "r"(SIE_STIE) : "memory");
+    }
+    return status;
+}
+
+long timer_start_slice(void)
+{
+    uint64_t now = read_time();
+    if (SLICE_TICKS >= UINT64_MAX - now) {
+        return -1;
+    }
+    slice_deadline = now + SLICE_TICKS;
+    return timer_resume_slice();
+}
+
+bool timer_slice_expired(void)
+{
+    return read_time() >= slice_deadline;
+}
+
+void timer_stop_slice(void)
+{
+    mask_timer_interrupt();
 }
 
 void timer_handle_interrupt(void)

@@ -4,7 +4,7 @@
 /* Run ready user tasks in round-robin order until all have exited. */
 void task_manager_run(void);
 
-/* Suspend the current user task at its syscall and return when rescheduled. */
+/* Suspend the current user task in its trap handler and return when rescheduled. */
 void task_yield(void);
 
 #endif

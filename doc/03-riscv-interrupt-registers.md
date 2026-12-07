@@ -83,7 +83,7 @@ M 模式有对应的一组寄存器。`mtvec` 指定入口，`mcause`、`mepc`�
 
 ## 在本机验证和排查
 
-在 Linux 上从仓库根目录运行以下命令。串口应交替打印 10 轮 `A`、`B`，随后打印两个 App 的退出状态和 `Shutdown.`。
+在 Linux 上从仓库根目录运行以下命令。串口应输出 10000 个 `A`、10000 个 `B`、两个 App 的退出状态和 `Shutdown.`。每批字符的数量取决于任务在时间片内的执行进度。
 
 ```bash
 . ./env.sh
@@ -101,10 +101,10 @@ M 模式有对应的一组寄存器。`mtvec` 指定入口，`mcause`、`mepc`�
 .\tests\boot.ps1
 ```
 
-要对照异步中断和同步异常，开启 QEMU 中断跟踪，再查看陷阱处理函数的反汇编。
+要对照异步中断和同步异常，开启 QEMU 中断跟踪，再查看陷阱处理函数的反汇编。Linux 示例采用 `-icount shift=8`，以虚拟指令时间稳定触发抢占。
 
 ```bash
-./run.sh -d int -D build/timer-trace.log
+./run.sh -icount shift=8 -d int -D build/timer-trace.log
 grep -E 'desc=(s_timer|user_ecall|supervisor_ecall)' build/timer-trace.log
 riscv64-unknown-elf-objdump -d --disassemble=supervisor_trap build/kernel.elf
 ```
@@ -115,7 +115,7 @@ Select-String -LiteralPath .\build\timer-trace.log -Pattern 'desc=(s_timer|user_
 riscv64-unknown-elf-objdump.exe -d --disassemble=supervisor_trap .\build\kernel.elf
 ```
 
-当前 App 通过 `yield` 交替运行。要观察睡眠用到的定时器中断，可以在 App 中调用 `user_sleep(1)` 后重新构建，此时 `desc=s_timer` 对应一次定时器触发，行中显示 `async:1` 和 `cause:0000000000000005`，对应的 RV64 `scause` 为 `0x8000000000000005`。用户程序执行 `ecall` 时会出现 `desc=user_ecall`，它的 `async` 为 `0`，原因编号为 `8`。内核发起 SBI 调用时会出现 `desc=supervisor_ecall`，原因编号为 `9`。反汇编中的 `sret` 用于从定时器中断或可返回的系统调用恢复执行。 [特权级切换流程](07-riscv-privilege-switch.md) · [QEMU RISC-V 跟踪事件名称](https://github.com/qemu/qemu/blob/master/target/riscv/cpu.c)
+当前 App 由 10 ms 时间片轮转调度。`desc=s_timer` 对应一次定时器触发，行中显示 `async:1` 和 `cause:0000000000000005`，对应的 RV64 `scause` 为 `0x8000000000000005`。用户程序执行 `ecall` 时会出现 `desc=user_ecall`，它的 `async` 为 `0`，原因编号为 `8`。内核发起 SBI 调用时会出现 `desc=supervisor_ecall`，原因编号为 `9`。反汇编中的 `sret` 用于从定时器中断或可返回的系统调用恢复执行。 [特权级切换流程](07-riscv-privilege-switch.md) · [QEMU RISC-V 跟踪事件名称](https://github.com/qemu/qemu/blob/master/target/riscv/cpu.c)
 
 要查 trap 发生时内核执行到了哪里，取跟踪中 `epc` 或内核日志中 `sepc` 的地址，去掉 `0x` 前缀，在 `riscv64-unknown-elf-objdump -d build/kernel.elf` 的完整反汇编里查找该地址。Windows 对应的命令是 `riscv64-unknown-elf-objdump.exe -d .\build\kernel.elf`。
 

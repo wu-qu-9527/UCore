@@ -33,7 +33,9 @@ if not kernel.is_file():
     fail(f"{kernel} is missing. Run ./build.sh first.")
 
 command = [
+    # Virtual instruction time keeps preemption observable on fast hosts.
     qemu, "-machine", "virt", "-bios", bios, "-smp", "1", "-m", str(memory_mib),
+    "-icount", "shift=8",
     "-display", "none", "-serial", "stdio", "-monitor", "none", "-kernel", str(kernel),
 ]
 try:
@@ -66,15 +68,20 @@ if not 0x80200000 <= root_address < memory_end or root_address % 4096:
 
 satp = (8 << 60) | (root_address >> 12)
 enabled = f"Sv39 enabled satp=0x{satp:x}"
-expected = [
-    enabled,
-    *(["A", "B"] * 10),
-    "U-mode print_a exited with status 0",
-    "U-mode print_b exited with status 0",
-    "Shutdown.",
-]
-if enabled not in lines or lines[lines.index(enabled):] != expected:
-    fail("expected 10 alternating A and B pairs and successful app exits.", result)
+if enabled not in lines:
+    fail("expected Sv39 to be active before entering U-mode.", result)
+app_lines = lines[lines.index(enabled) + 1:]
+# App characters can share a line with the kernel's exit message.
+entries = [re.fullmatch(r"([AB]*)(.*)", line).groups() for line in app_lines]
+letters = "".join(prefix for prefix, _ in entries)
+messages = [message for _, message in entries if message]
+expected_messages = ["Shutdown.", "U-mode print_a exited with status 0", "U-mode print_b exited with status 0"]
+if not app_lines or app_lines[-1] != "Shutdown." or sorted(messages) != expected_messages:
+    fail("expected both apps to exit successfully before shutdown.", result)
+if letters.count("A") != 10000 or letters.count("B") != 10000:
+    fail("expected 10000 A characters and 10000 B characters.", result)
+if not re.search(r"AB+A", letters):
+    fail("expected print_a to resume after print_b ran.", result)
 
-print(f"Boot test passed: S-mode, {memory_mib} MiB RAM, active Sv39, and two alternating U-mode apps.")
+print(f"Boot test passed: S-mode, {memory_mib} MiB RAM, active Sv39, and timer-preempted user apps.")
 PY

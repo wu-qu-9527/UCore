@@ -1,25 +1,21 @@
 # RISC-V 特权级切换
 
-UCore 启动时先由 M 态的 OpenSBI 把控制权交给 S 态内核。内核启用 Sv39 后，轮流执行两个 U 态 App。第一个打印 10 次 `A`，第二个打印 10 次 `B`，每次打印后主动让出 CPU。两个 App 退出后，内核请求关机。 [内核启动代码](../src/kernel.c) · [用户程序](../usr/print_a.c)
+UCore 启动时先由 M 态的 OpenSBI 把控制权交给 S 态内核。内核启用 Sv39 后，轮流执行两个 U 态 App。第一个打印 10000 次 `A`，第二个打印 10000 次 `B`。定时器按 10 ms 时间片触发轮转。两个 App 退出后，内核请求关机。 [内核启动代码](../src/kernel.c) · [用户程序](../usr/print_a.c)
 
 ```mermaid
 sequenceDiagram
     participant A as U 态 print_a
     participant S as S 态任务管理器
     participant B as U 态 print_b
-    S->>A: 首次 sret 进入 App
-    loop 十轮
-        A->>S: 打印 A 后 ecall 请求 yield
-        Note over S: 保存 A 的 trap frame 和内核上下文
-        S->>B: 装载 B 的代码并运行 B
-        B->>S: 打印 B 后 ecall 请求 yield
-        Note over S: 保存 B 的 trap frame 和内核上下文
-        S->>A: 重载 A 的代码，从上次 ecall 返回
+    S->>A: 设置 10 ms 时间片并首次 sret
+    loop 两个任务均就绪时轮转
+        A->>S: 时间片到期，触发定时器中断
+        Note over S: 保存 A 的用户寄存器和内核上下文
+        S->>B: 装载 B 的代码，设置新时间片并运行 B
+        B->>S: 时间片到期，触发定时器中断
+        S->>A: 重载 A 的代码，设置新时间片并恢复 A
     end
-    A->>S: ecall 请求退出
-    S->>B: 恢复 B
-    B->>S: ecall 请求退出
-    Note over S: 两个 App 都退出，内核请求关机
+    Note over S: 两个 App 都退出后，内核请求关机
 ```
 
 ## OpenSBI 从 M 态交接到 S 态
@@ -40,7 +36,7 @@ SCons 将 `usr/` 中的两个 App 分别链接为 `build/usr/print_a.elf` 和 `b
 
 ## 用户 `ecall` 进入 S 态，换栈并保存现场
 
-这两个 App 调用 `user_putchar()`、`user_yield()` 和 `user_exit()`。这些函数将各自的调用编号和参数交给汇编入口 `user_syscall()`。入口把编号放进 `a7`，把参数放进 `a0`，然后执行 `ecall`。 [用户接口实现](../usr/syscall.c) · [共享调用编号](../src/syscall_ids.h) · [RISC-V `ecall` 入口](../usr/user_ecall.S)
+这两个 App 调用 `user_putchar()` 和 `user_exit()`。这些函数将各自的调用编号和参数交给汇编入口 `user_syscall()`。入口把编号放进 `a7`，把参数放进 `a0`，然后执行 `ecall`。 [用户接口实现](../usr/syscall.c) · [共享调用编号](../src/syscall_ids.h) · [RISC-V `ecall` 入口](../usr/user_ecall.S)
 
 OpenSBI 配置的 `medeleg` 将 U 态 `ecall` 委托给 S 态。硬件把原因 `8` 写入 `scause`，把 `ecall` 自身的地址保存到 `sepc`，将来源特权级记入 `SPP`，把 `SIE` 保存到 `SPIE` 再清除 `SIE`。随后 CPU 跳到 `stvec` 指定的入口，此时 `sp` 仍保存着用户栈指针。 [OpenSBI 异常委托](https://github.com/riscv-software-src/opensbi/blob/v1.8.1/lib/sbi/sbi_hart.c#L195-L230) · [RISC-V S 态 trap 规范](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html)
 
@@ -71,15 +67,15 @@ csrrw sp, sscratch, sp
 2. `USER_SYS_CONSOLE_PUTCHAR` 取出保存的 `a0` 作为字符，调用 `sbi_console_write_byte()`。内核这次用 `a7` 指定 SBI Debug Console 扩展、`a6` 指定写单字节功能，执行另一条 `ecall`。这条 S 态 `ecall` 进入 M 态 OpenSBI。固件输出字符，再用 `mret` 回到内核 `ecall` 的下一条指令。
 3. `trap_handle()` 将用户返回值写入 `frame->a0`。汇编回写保存的 `sepc` 和 `sstatus`，把内核栈指针重新放入 `sscratch`。随后用 `transfer_registers ld` 恢复通用寄存器，最后恢复 `t0` 和用户 `sp`，执行 `sret` 回到 U 态。 [系统调用分发](../src/arch/riscv/trap.c) · [SBI 调用实现](../src/arch/riscv/sbi.c) · [Trap 返回路径](../src/arch/riscv/trap.S)
 
-## 用户程序通过 `yield` 让出 CPU
+## 时间片到期后切换任务
 
-`user_yield()` 发起 `USER_SYS_YIELD`。trap 入口将用户寄存器保存在当前任务的内核栈中，`trap_handle()` 将保存的 `sepc` 移到 `ecall` 之后。随后 `task_yield()` 把当前任务标为就绪，并切回任务管理器。
+调度器在每次分派时把 SBI 定时器设为当前时刻加 10 ms。来自 U 态的定时器中断把用户寄存器和 `sepc` 保存到当前任务的内核栈。随后 `task_yield()` 将任务标为就绪并切回管理器。中断保留原来的 `sepc`，任务恢复时从被打断的位置继续。
 
 管理器按轮转顺序选中下一个就绪任务，在切换前把它的 ELF 代码装入共用窗口。任务首次运行时进入 `user_main`；已运行过的任务则从上次挂起的 `task_switch()` 返回，沿原来的 trap 返回路径恢复用户寄存器，再执行 `sret`。 [任务管理器](../src/task.c) · [系统调用分发](../src/arch/riscv/trap.c)
 
 ## 用户程序退出后回到 `task_start()`
 
-每个 App 完成十轮打印与让出后，通过 `USER_SYS_EXIT` 以状态 `0` 退出。`trap_handle()` 返回 `true`，汇编跳到 `.Luser_exit`。它取出退出状态，释放本次 trap 保存的用户现场，再恢复 `user_run()` 进入 U 态前保存的内核寄存器、内核栈和 `sstatus`。此时 CPU 已在 S 态，普通的 `ret` 使用恢复后的 `ra` 回到 `task_start()`。任务记录退出状态后切回任务管理器，由管理器继续调度就绪任务。任务管理器运行完两个 App 后返回，内核调用 OpenSBI 关机。 [用户程序](../usr/print_a.c) · [退出路径](../src/arch/riscv/trap.S) · [内核启动流程](../src/kernel.c)
+每个 App 完成 10000 次打印后，通过 `USER_SYS_EXIT` 以状态 `0` 退出。`trap_handle()` 返回 `true`，汇编跳到 `.Luser_exit`。它取出退出状态，释放本次 trap 保存的用户现场，再恢复 `user_run()` 进入 U 态前保存的内核寄存器、内核栈和 `sstatus`。此时 CPU 已在 S 态，普通的 `ret` 使用恢复后的 `ra` 回到 `task_start()`。任务记录退出状态后切回任务管理器，由管理器继续调度就绪任务。任务管理器运行完两个 App 后返回，内核调用 OpenSBI 关机。 [用户程序](../usr/print_a.c) · [退出路径](../src/arch/riscv/trap.S) · [内核启动流程](../src/kernel.c)
 
 ## 在 QEMU 中验证
 
@@ -89,13 +85,14 @@ csrrw sp, sscratch, sp
 . ./env.sh
 ./build.sh
 ./tests/boot.sh
-./run.sh -d int -D build/privilege-trace.log
+./run.sh -icount shift=8 -d int -D build/privilege-trace.log
 grep -E 'desc=(user_ecall|supervisor_ecall|s_timer)' build/privilege-trace.log
 ```
 
 | 跟踪事件 | 当前启动中的含义 |
 | --- | --- |
-| `user_ecall`，`async:0`，原因编号 `8` | U 态 App 输出字符，并发起让出和退出调用。 |
-| `supervisor_ecall`，`async:0`，原因编号 `9` | S 态内核调用 OpenSBI，例如串口输出和关机。 |
+| `user_ecall`，`async:0`，原因编号 `8` | U 态 App 输出字符，并发起退出调用。 |
+| `supervisor_ecall`，`async:0`，原因编号 `9` | S 态内核调用 OpenSBI，例如串口输出、设置定时器和关机。 |
+| `s_timer`，`async:1`，原因编号 `5` | 10 ms 时间片到期触发任务切换。 |
 
-串口应先显示 `Sv39 enabled`，随后交替打印 10 轮 `A`、`B`，最后打印两个 App 的退出状态和 `Shutdown.`。冒烟测试校验这几步的顺序。 [启动冒烟测试](../tests/boot.sh) · [QEMU 跟踪事件名称](https://github.com/qemu/qemu/blob/master/target/riscv/cpu.c)
+串口应先显示 `Sv39 enabled`，随后分批输出 10000 个 `A` 和 10000 个 `B`。每批数量随执行速度变化，两个 App 成功退出后打印 `Shutdown.`。冒烟测试校验这几步的顺序。 [启动冒烟测试](../tests/boot.sh) · [QEMU 跟踪事件名称](https://github.com/qemu/qemu/blob/master/target/riscv/cpu.c)

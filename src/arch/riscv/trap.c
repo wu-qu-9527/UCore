@@ -22,7 +22,16 @@ bool trap_handle(struct trap_frame *frame)
     /* On RV64, scause bit 63 marks an interrupt and the low bits give its cause code. */
     asm volatile("csrr %0, scause\n" : "=r"(cause));
     if (cause == ((1UL << 63) | SCAUSE_SUPERVISOR_TIMER)) {
-        timer_handle_interrupt();
+        /*
+         * SPP records where the interrupt arrived. S-mode handles kernel timer
+         * waits. From U-mode, check the slice deadline before preempting because
+         * an interrupt can remain pending briefly after the timer is rearmed.
+         */
+        if ((frame->sstatus & SSTATUS_SPP) != 0) {
+            timer_handle_interrupt();
+        } else if (timer_slice_expired()) {
+            task_yield();
+        }
         return false;
     }
 
@@ -38,6 +47,10 @@ bool trap_handle(struct trap_frame *frame)
             return true;
         case USER_SYS_SLEEP:
             frame->a0 = (uintptr_t)timer_sleep(frame->a0);
+            /* Sleep temporarily uses the same SBI timer. Restore the slice deadline. */
+            if (timer_resume_slice() != 0) {
+                task_yield();
+            }
             return false;
         case USER_SYS_YIELD:
             frame->a0 = 0;

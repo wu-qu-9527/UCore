@@ -1,4 +1,5 @@
 #include "arch/riscv/task_context.h"
+#include "arch/riscv/timer.h"
 #include "arch/riscv/trap.h"
 #include "kprintf.h"
 #include "task.h"
@@ -73,9 +74,16 @@ void task_manager_run(void)
             task->context.sp = (uintptr_t)(kernel_stacks[i] + TASK_KERNEL_STACK_SIZE);
         }
 
+        long timer_status = timer_start_slice();
+        if (timer_status != 0) {
+            kprintf("Failed to arm user time slice: %ld\n", timer_status);
+            return;
+        }
+
         task->state = TASK_RUNNING;
         running_task = task;
         task_switch(&manager_context, &task->context);
+        timer_stop_slice();
         running_task = NULL;
         if (task->state == TASK_EXITED) {
             --remaining;
