@@ -5,6 +5,7 @@
 enum {
     SSTATUS_SIE = 1 << 1,
     SIE_STIE = 1 << 5,
+    /* The timebase is in ticks per second. One hundredth of a second is 10 ms. */
     SLICE_TICKS = QEMU_VIRT_TIMEBASE_HZ / 100,
 };
 
