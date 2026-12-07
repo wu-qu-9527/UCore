@@ -2,6 +2,8 @@
 #include "sbi.h"
 #include "timer.h"
 
+#include <stdbool.h>
+
 enum {
     SSTATUS_SIE = 1 << 1,
     SIE_STIE = 1 << 5,
@@ -11,6 +13,7 @@ static struct {
     uint64_t interval;
     uint64_t deadline;
     unsigned int limit;
+    bool report_ticks;
     volatile unsigned int ticks;
     volatile long status;
 } timer;
@@ -25,6 +28,11 @@ static uint64_t read_time(void)
 
 static void arm_timer(uint64_t now)
 {
+    /* UINT64_MAX is reserved for disarming the timer. */
+    if (timer.interval >= UINT64_MAX - now) {
+        timer.status = -1;
+        return;
+    }
     timer.deadline = now + timer.interval;
     timer.status = sbi_set_timer(timer.deadline);
 }
@@ -50,10 +58,12 @@ void timer_handle_interrupt(void)
     if (tick == timer.limit || timer.status != 0) {
         mask_timer_interrupt();
     }
-    kprintf("Timer tick %u\n", tick);
+    if (timer.report_ticks) {
+        kprintf("Timer tick %u\n", tick);
+    }
 }
 
-long timer_run(uint64_t interval, unsigned int count)
+static long timer_wait(uint64_t interval, unsigned int count, bool report_ticks)
 {
     if (count == 0) {
         return 0;
@@ -66,6 +76,7 @@ long timer_run(uint64_t interval, unsigned int count)
 
     timer.interval = interval;
     timer.limit = count;
+    timer.report_ticks = report_ticks;
     timer.ticks = 0;
 
     /* Arm the first deadline before enabling the timer interrupt source. */
@@ -96,4 +107,20 @@ long timer_run(uint64_t interval, unsigned int count)
     /* Restore the saved SIE setting by setting that bit only if it was set on entry. */
     asm volatile("csrs sstatus, %0\n" :: "r"(previous_status & SSTATUS_SIE) : "memory");
     return status;
+}
+
+long timer_run(uint64_t interval, unsigned int count)
+{
+    return timer_wait(interval, count, true);
+}
+
+long timer_sleep(uint64_t seconds)
+{
+    if (seconds == 0) {
+        return 0;
+    }
+    if (seconds > UINT64_MAX / QEMU_VIRT_TIMEBASE_HZ) {
+        return -1;
+    }
+    return timer_wait(seconds * QEMU_VIRT_TIMEBASE_HZ, 1, false);
 }

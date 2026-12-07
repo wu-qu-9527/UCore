@@ -73,17 +73,19 @@ try {
     $greeting = "Hello, I'm ug!"
     $greetingIndex = [Array]::IndexOf($guestLines, $greeting)
     $lastGreetingIndex = [Array]::LastIndexOf($guestLines, $greeting)
+    $userAwakeIndex = [Array]::IndexOf($guestLines, 'Woke up in U-mode.')
     $userExitIndex = [Array]::IndexOf($guestLines, 'U-mode program exited with status 0')
     if ($greetingIndex -le $enabledIndex -or $greetingIndex -ne $lastGreetingIndex -or
-        $userExitIndex -le $greetingIndex -or $firstTickIndex -le $userExitIndex) {
-        throw "Boot test failed: expected one U-mode greeting and a successful user exit before timer interrupts.`n$guestOutput"
+        $userAwakeIndex -le $greetingIndex -or $userExitIndex -le $userAwakeIndex -or
+        $firstTickIndex -le $userExitIndex) {
+        throw "Boot test failed: expected one U-mode greeting, wakeup, and successful exit before the kernel timer test.`n$guestOutput"
     }
     $shutdownIndex = [Array]::IndexOf($guestLines, 'Shutdown.')
     if ($shutdownIndex -le [Array]::IndexOf($guestLines, 'Timer tick 3')) {
         throw "Boot test failed: expected the kernel to return from the last timer interrupt and shut down.`n$guestOutput"
     }
 
-    Write-Output "Boot test passed: S-mode, $MemoryMiB MiB RAM, active Sv39, U-mode greeting and exit, three timer ticks, and clean shutdown."
+    Write-Output "Boot test passed: S-mode, $MemoryMiB MiB RAM, active Sv39, U-mode greeting, sleep and exit, three timer ticks, and clean shutdown."
 } finally {
     $process.Dispose()
 }

@@ -35,6 +35,9 @@ bool trap_handle(struct trap_frame *frame)
             return false;
         case USER_SYS_EXIT:
             return true;
+        case USER_SYS_SLEEP:
+            frame->a0 = (uintptr_t)timer_sleep(frame->a0);
+            return false;
         default:
             frame->a0 = (uintptr_t)-1;
             return false;

@@ -6,7 +6,6 @@
 #include "kprintf.h"
 
 enum {
-    QEMU_VIRT_TIMEBASE_HZ = 10000000,
     BOOT_TIMER_TICKS = 3,
 };
 

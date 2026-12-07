@@ -1,6 +1,6 @@
 # RISC-V 特权级切换
 
-UCore 启动时先由 M 态的 OpenSBI 把控制权交给 S 态内核。内核启用 Sv39 后，再进入 U 态执行 `user_main()`。用户程序通过系统调用输出 `Hello, I'm ug!`，最后请求退出，内核接着运行定时器测试。 [内核启动代码](../src/kernel.c) · [用户程序](../src/user/hello.c)
+UCore 启动时先由 M 态的 OpenSBI 把控制权交给 S 态内核。内核启用 Sv39 后，再进入 U 态执行 `user_main()`。用户程序通过系统调用输出 `Hello, I'm ug!`，睡眠一秒，醒来后打印提示并退出。内核接着运行定时器测试。 [内核启动代码](../src/kernel.c) · [用户程序](../src/user/hello.c)
 
 ```mermaid
 sequenceDiagram
@@ -10,7 +10,7 @@ sequenceDiagram
     M->>S: mret 进入 _start
     Note right of S: user_run 保存内核调用现场
     S->>U: user_run 执行 sret
-    loop 每个字符
+    loop 问候语的每个字符
         U->>S: ecall 请求输出
         Note right of S: 切到内核栈，保存用户现场
         S->>M: ecall 调用 SBI 控制台
@@ -18,6 +18,12 @@ sequenceDiagram
         Note right of S: 恢复用户寄存器、sepc 和 sp
         S-->>U: sret 恢复用户程序
     end
+    U->>S: ecall 请求睡眠一秒
+    S->>M: ecall 设置 SBI 定时器
+    M-->>S: mret 返回内核
+    S->>S: wfi 等待，定时器到期触发 S 态中断
+    S-->>U: sret 返回睡眠调用
+    Note right of U: 打印唤醒提示
     U->>S: ecall 请求退出
     Note right of S: 切到内核栈，保存退出状态
     Note right of S: 恢复 user_run 保存的内核现场，ret 回到 kernel_main
@@ -39,7 +45,7 @@ OpenSBI 将 `mstatus.MPP` 设为 S 态，将 `mepc` 设为内核入口 `_start` 
 
 ## 用户 `ecall` 进入 S 态，换栈并保存现场
 
-用户程序通过 `user_syscall()` 把调用编号放进 `a7`，把字符或退出状态放进 `a0`，然后执行 `ecall`。OpenSBI 配置的 `medeleg` 将 U 态 `ecall` 委托给 S 态。硬件把原因 `8` 写入 `scause`，把 `ecall` 自身的地址保存到 `sepc`，将来源特权级记入 `SPP`，把 `SIE` 保存到 `SPIE` 再清除 `SIE`。随后 CPU 跳到 `stvec` 指定的入口，此时 `sp` 仍保存着用户栈指针。 [UCore 调用约定](../src/user/syscall.h) · [OpenSBI 异常委托](https://github.com/riscv-software-src/opensbi/blob/v1.8.1/lib/sbi/sbi_hart.c#L195-L230) · [RISC-V S 态 trap 规范](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html)
+用户程序通过 `user_syscall()` 把调用编号放进 `a7`，把参数放进 `a0`，然后执行 `ecall`。OpenSBI 配置的 `medeleg` 将 U 态 `ecall` 委托给 S 态。硬件把原因 `8` 写入 `scause`，把 `ecall` 自身的地址保存到 `sepc`，将来源特权级记入 `SPP`，把 `SIE` 保存到 `SPIE` 再清除 `SIE`。随后 CPU 跳到 `stvec` 指定的入口，此时 `sp` 仍保存着用户栈指针。 [UCore 调用约定](../src/user/syscall.h) · [OpenSBI 异常委托](https://github.com/riscv-software-src/opensbi/blob/v1.8.1/lib/sbi/sbi_hart.c#L195-L230) · [RISC-V S 态 trap 规范](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html)
 
 汇编入口先交换 `sp` 和 `sscratch`。`bnez` 检查交换后的 `sp`，也就是进入 trap 之前 `sscratch` 的值。
 
@@ -68,6 +74,12 @@ csrrw sp, sscratch, sp
 2. `USER_SYS_CONSOLE_PUTCHAR` 取出保存的 `a0` 作为字符，调用 `sbi_console_write_byte()`。内核这次用 `a7` 指定 SBI Debug Console 扩展、`a6` 指定写单字节功能，执行另一条 `ecall`。这条 S 态 `ecall` 进入 M 态 OpenSBI。固件输出字符，再用 `mret` 回到内核 `ecall` 的下一条指令。
 3. `trap_handle()` 将用户返回值写入 `frame->a0`。汇编回写保存的 `sepc` 和 `sstatus`，把内核栈指针重新放入 `sscratch`。随后用 `transfer_registers ld` 恢复通用寄存器，最后恢复 `t0` 和用户 `sp`，执行 `sret` 回到 U 态。 [系统调用分发](../src/arch/riscv/trap.c) · [SBI 调用实现](../src/arch/riscv/sbi.c) · [Trap 返回路径](../src/arch/riscv/trap.S)
 
+## 用户程序通过 `sleep` 等待定时器
+
+`user_sleep(seconds)` 将秒数放进 `a0` 发起系统调用。内核用 QEMU `virt` 的 10 MHz 时基计算到期时间，通过 SBI 设置一次性定时器，再执行 `wfi` 等待。`user_sleep(0)` 立即返回 `0`，无法用计数器表示的时长会返回负值。 [用户调用接口](../src/user/syscall.h) · [定时器实现](../src/arch/riscv/timer.c)
+
+定时器到期时，CPU 正在 S 态处理睡眠调用，所以进入的是 S 态 trap 路径，继续使用内核栈。内层 `sret` 回到等待循环，外层系统调用再把结果写进用户的 `frame->a0`，用 `sret` 回到 U 态。 [Trap 汇编](../src/arch/riscv/trap.S) · [系统调用分发](../src/arch/riscv/trap.c)
+
 ## 用户程序退出后回到 `kernel_main()`
 
 用户程序最后用 `USER_SYS_EXIT` 传入状态 `0`。`trap_handle()` 返回 `true`，汇编跳到 `.Luser_exit`。它取出退出状态，释放本次 trap 保存的用户现场，再恢复 `user_run()` 进入 U 态前保存的内核寄存器、内核栈和 `sstatus`。此时 CPU 已在 S 态，普通的 `ret` 使用恢复后的 `ra` 回到 `kernel_main()`，继续运行定时器测试。 [用户程序](../src/user/hello.c) · [退出路径](../src/arch/riscv/trap.S) · [内核启动流程](../src/kernel.c)
@@ -86,8 +98,8 @@ grep -E 'desc=(user_ecall|supervisor_ecall|s_timer)' build/privilege-trace.log
 
 | 跟踪事件 | 当前启动中的含义 |
 | --- | --- |
-| `user_ecall`，`async:0`，原因编号 `8` | U 态程序发出 15 次单字符输出调用（包括换行）和 1 次退出调用。 |
+| `user_ecall`，`async:0`，原因编号 `8` | U 态程序输出问候语和唤醒提示，以及发起睡眠和退出调用。 |
 | `supervisor_ecall`，`async:0`，原因编号 `9` | S 态内核调用 OpenSBI，例如串口输出、设置定时器和关机。 |
-| `s_timer`，`async:1`，原因编号 `5` | 用户程序退出后，定时器测试应产生 3 次 S 态定时器中断。 |
+| `s_timer`，`async:1`，原因编号 `5` | 首次中断唤醒用户程序，之后的 3 次中断来自内核定时器测试。 |
 
-串口应先显示 `Sv39 enabled`，然后是 `Hello, I'm ug!` 和 `U-mode program exited with status 0`，最后打印三次 `Timer tick` 并正常关机。冒烟测试校验这几步的顺序。 [启动冒烟测试](../tests/boot.sh) · [QEMU 跟踪事件名称](https://github.com/qemu/qemu/blob/master/target/riscv/cpu.c)
+串口应先显示 `Sv39 enabled`，然后依次打印 `Hello, I'm ug!`、`Woke up in U-mode.` 和 `U-mode program exited with status 0`，最后打印三次 `Timer tick` 并正常关机。冒烟测试校验这几步的顺序。 [启动冒烟测试](../tests/boot.sh) · [QEMU 跟踪事件名称](https://github.com/qemu/qemu/blob/master/target/riscv/cpu.c)
