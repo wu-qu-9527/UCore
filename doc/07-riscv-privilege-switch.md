@@ -45,7 +45,9 @@ OpenSBI 将 `mstatus.MPP` 设为 S 态，将 `mepc` 设为内核入口 `_start` 
 
 ## 用户 `ecall` 进入 S 态，换栈并保存现场
 
-用户程序通过 `user_syscall()` 把调用编号放进 `a7`，把参数放进 `a0`，然后执行 `ecall`。OpenSBI 配置的 `medeleg` 将 U 态 `ecall` 委托给 S 态。硬件把原因 `8` 写入 `scause`，把 `ecall` 自身的地址保存到 `sepc`，将来源特权级记入 `SPP`，把 `SIE` 保存到 `SPIE` 再清除 `SIE`。随后 CPU 跳到 `stvec` 指定的入口，此时 `sp` 仍保存着用户栈指针。 [UCore 调用约定](../src/user/syscall.h) · [OpenSBI 异常委托](https://github.com/riscv-software-src/opensbi/blob/v1.8.1/lib/sbi/sbi_hart.c#L195-L230) · [RISC-V S 态 trap 规范](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html)
+用户程序调用 `user_putchar()`、`user_sleep()` 和 `user_exit()`。这些函数将各自的调用编号和参数交给汇编入口 `user_syscall()`。入口把编号放进 `a7`，把参数放进 `a0`，然后执行 `ecall`。 [用户接口实现](../src/user/syscall.c) · [共享调用编号](../src/syscall_ids.h) · [RISC-V `ecall` 入口](../src/arch/riscv/user_ecall.S)
+
+OpenSBI 配置的 `medeleg` 将 U 态 `ecall` 委托给 S 态。硬件把原因 `8` 写入 `scause`，把 `ecall` 自身的地址保存到 `sepc`，将来源特权级记入 `SPP`，把 `SIE` 保存到 `SPIE` 再清除 `SIE`。随后 CPU 跳到 `stvec` 指定的入口，此时 `sp` 仍保存着用户栈指针。 [OpenSBI 异常委托](https://github.com/riscv-software-src/opensbi/blob/v1.8.1/lib/sbi/sbi_hart.c#L195-L230) · [RISC-V S 态 trap 规范](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html)
 
 汇编入口先交换 `sp` 和 `sscratch`。`bnez` 检查交换后的 `sp`，也就是进入 trap 之前 `sscratch` 的值。
 

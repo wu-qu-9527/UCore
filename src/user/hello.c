@@ -4,7 +4,7 @@ __attribute__((section(".user.text")))
 static void user_puts(const char *text)
 {
     for (; *text != '\0'; ++text) {
-        user_syscall(USER_SYS_CONSOLE_PUTCHAR, (unsigned char)*text);
+        user_putchar((unsigned char)*text);
     }
 }
 
@@ -19,7 +19,5 @@ void user_main(void)
     if (status == 0) {
         user_puts(awake);
     }
-    user_syscall(USER_SYS_EXIT, status == 0 ? 0 : 1);
-    for (;;) {
-    }
+    user_exit(status == 0 ? 0 : 1);
 }

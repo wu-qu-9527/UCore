@@ -1,5 +1,5 @@
 #include "../../kprintf.h"
-#include "../../user/syscall.h"
+#include "../../syscall_ids.h"
 #include "sbi.h"
 #include "timer.h"
 #include "trap.h"
