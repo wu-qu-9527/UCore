@@ -1,6 +1,6 @@
 # RISC-V 中断、Trap 与定时器
 
-本文介绍 RV64 的 M、S、U 模式下，CPU 如何接收中断、处理异常并恢复执行。UCore 的 S 模式定时器是贯穿全文的例子。想跟着代码学，可以先跑末尾的 QEMU 跟踪命令，再对照 `timer_run()` 和 `supervisor_trap()` 阅读。 [定时器源码](../src/arch/riscv/timer.c) · [Trap 入口](../src/arch/riscv/trap.c)
+本文介绍 RV64 的 M、S、U 模式下，CPU 如何接收中断、处理异常并恢复执行。UCore 的 S 模式定时器是贯穿全文的例子。想跟着代码学，可以先跑末尾的 QEMU 跟踪命令，再对照 `timer_sleep()` 和 `supervisor_trap()` 阅读。 [定时器源码](../src/arch/riscv/timer.c) · [Trap 入口](../src/arch/riscv/trap.c)
 
 ## Trap、中断与异常
 
@@ -74,16 +74,16 @@ M 模式有对应的一组寄存器。`mtvec` 指定入口，`mcause`、`mepc`�
 
 `ecall` 触发时，硬件保存的是这条指令自身的地址。`ecall` 的编码宽度是 4 字节。UCore 处理用户程序的输出调用后，将保存的 `sepc` 加 4，再用 `sret` 回到 U 模式的下一条指令。程序退出时，汇编入口恢复进入 U 模式前保存的内核现场，从 `user_run()` 返回。SBI 调用则由固件将 `mepc` 加 4，再通过 `mret` 返回。 [UCore trap 处理](../src/arch/riscv/trap.c) · [RISC-V `ecall` 规范](https://docs.riscv.org/reference/isa/v20250508/_attachments/riscv-privileged.pdf#page=65)
 
-## 对照 `timer_run()` 阅读
+## 对照 `timer_sleep()` 阅读
 
-1. 内核在启用 Sv39 前调用 `trap_init()`，把 `supervisor_trap` 装入 `stvec`。`timer_run()` 调用 `timer_wait()`，后者通过 `csrrc` 保存 `sstatus` 并清除 `SIE`，再初始化计数和触发时间。
-2. `arm_timer()` 用 `time + interval` 设置首次触发时间，随后 `timer_run()` 打开 `sie.STIE`。当前 QEMU `virt` 的频率是 10 MHz，所以间隔 `10000000` 对应约 1 秒。
+1. 内核在启用 Sv39 前调用 `trap_init()`，把 `supervisor_trap` 装入 `stvec`。`timer_sleep()` 调用 `timer_wait()`，后者通过 `csrrc` 保存 `sstatus` 并清除 `SIE`，再初始化计数和触发时间。
+2. `arm_timer()` 用 `time + interval` 设置首次触发时间，随后 `timer_wait()` 打开 `sie.STIE`。当前 QEMU `virt` 的频率是 10 MHz，所以间隔 `10000000` 对应约 1 秒。
 3. 主循环在 `SIE = 0` 时检查计数并执行 `wfi`。挂起的定时器仍能唤醒 `wfi`。随后设置 `SIE` 交付中断，处理返回后立即清除 `SIE`，再检查计数。这样即使定时器在检查计数和执行 `wfi` 之间到期，它也会保持挂起，唤醒等待。 [RISC-V `wfi` 规范](https://docs.riscv.org/reference/isa/v20250508/_attachments/riscv-privileged.pdf#page=66)
-4. 汇编入口 `supervisor_trap` 保存寄存器，随后由 `trap_handle()` 读取 `scause` 并将定时器中断交给 `timer_handle_interrupt()`。还有后续计数时先重新设定触发时间，再打印 `Timer tick`。最后一次中断关闭 `STIE`，`timer_run()` 随后用 `UINT64_MAX` 清除挂起状态并恢复调用前的 `SIE`。
+4. 汇编入口 `supervisor_trap` 保存寄存器，随后由 `trap_handle()` 读取 `scause` 并将定时器中断交给 `timer_handle_interrupt()`。睡眠等待一次中断，处理函数关闭 `STIE`，`timer_wait()` 随后用 `UINT64_MAX` 清除挂起状态并恢复调用前的 `SIE`。
 
 ## 在本机验证和排查
 
-在 Linux 上从仓库根目录运行以下命令。串口应依次打印 `Timer tick 1`、`Timer tick 2`、`Timer tick 3`，然后 QEMU 正常退出。启动测试会核对这三条日志的顺序和退出结果。
+在 Linux 上从仓库根目录运行以下命令。串口应依次打印 `Hello world`、hello 与 sleep App 的退出状态以及 `Shutdown.`，然后 QEMU 正常退出。
 
 ```bash
 . ./env.sh
@@ -115,7 +115,7 @@ Select-String -LiteralPath .\build\timer-trace.log -Pattern 'desc=(s_timer|user_
 riscv64-unknown-elf-objdump.exe -d --disassemble=supervisor_trap .\build\kernel.elf
 ```
 
-跟踪里应有四条 `desc=s_timer`，其中第一条唤醒用户程序的 `sleep`，后面三条对应内核定时器测试。每条单列 `async:1` 和 `cause:0000000000000005`，对应的 RV64 `scause` 为 `0x8000000000000005`。用户程序执行 `ecall` 时会出现 `desc=user_ecall`，它的 `async` 为 `0`，原因编号为 `8`。内核发起 SBI 调用时会出现 `desc=supervisor_ecall`，原因编号为 `9`。反汇编中的 `sret` 用于从定时器中断或可返回的系统调用恢复执行。 [特权级切换流程](07-riscv-privilege-switch.md) · [QEMU RISC-V 跟踪事件名称](https://github.com/qemu/qemu/blob/master/target/riscv/cpu.c)
+跟踪里应有一条 `desc=s_timer`，对应 sleep App 的唤醒。该行显示 `async:1` 和 `cause:0000000000000005`，对应的 RV64 `scause` 为 `0x8000000000000005`。用户程序执行 `ecall` 时会出现 `desc=user_ecall`，它的 `async` 为 `0`，原因编号为 `8`。内核发起 SBI 调用时会出现 `desc=supervisor_ecall`，原因编号为 `9`。反汇编中的 `sret` 用于从定时器中断或可返回的系统调用恢复执行。 [特权级切换流程](07-riscv-privilege-switch.md) · [QEMU RISC-V 跟踪事件名称](https://github.com/qemu/qemu/blob/master/target/riscv/cpu.c)
 
 要查 trap 发生时内核执行到了哪里，取跟踪中 `epc` 或内核日志中 `sepc` 的地址，去掉 `0x` 前缀，在 `riscv64-unknown-elf-objdump -d build/kernel.elf` 的完整反汇编里查找该地址。Windows 对应的命令是 `riscv64-unknown-elf-objdump.exe -d .\build\kernel.elf`。
 

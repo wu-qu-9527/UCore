@@ -6,6 +6,7 @@ enum {
     USER_SYS_CONSOLE_PUTCHAR = 0,
     USER_SYS_EXIT = 1,
     USER_SYS_SLEEP = 2,
+    USER_SYS_SHUTDOWN = 3,
 };
 
 #endif

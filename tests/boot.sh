@@ -66,22 +66,15 @@ if not 0x80200000 <= root_address < memory_end or root_address % 4096:
 
 satp = (8 << 60) | (root_address >> 12)
 enabled = f"Sv39 enabled satp=0x{satp:x}"
-timer_ticks = re.findall(r"^Timer tick ([0-9]+)$", output, re.MULTILINE)
-if timer_ticks != ["1", "2", "3"]:
-    fail("expected timer ticks 1, 2, and 3 in order.", result)
-if enabled not in lines or lines.index(enabled) >= lines.index("Timer tick 1"):
-    fail("expected Sv39 to be active before timer interrupts.", result)
+expected = [
+    enabled,
+    "Hello world",
+    "U-mode hello exited with status 0",
+    "U-mode sleep exited with status 0",
+    "Shutdown.",
+]
+if enabled not in lines or lines[lines.index(enabled):] != expected:
+    fail("expected the hello, sleep, and shutdown apps to run in order.", result)
 
-greeting = "Hello, I'm ug!"
-user_awake = "Woke up in U-mode."
-user_exit = "U-mode program exited with status 0"
-if (lines.count(greeting) != 1 or user_awake not in lines or user_exit not in lines or
-        not lines.index(enabled) < lines.index(greeting) < lines.index(user_awake) <
-        lines.index(user_exit) < lines.index("Timer tick 1")):
-    fail("expected one U-mode greeting, wakeup, and successful exit before the kernel timer test.", result)
-if "Shutdown." not in lines or lines.index("Shutdown.") <= lines.index("Timer tick 3"):
-    fail("expected the kernel to return from the last timer interrupt and shut down.", result)
-
-print(f"Boot test passed: S-mode, {memory_mib} MiB RAM, active Sv39, U-mode greeting, sleep and exit, "
-      "three timer ticks, and clean shutdown.")
+print(f"Boot test passed: S-mode, {memory_mib} MiB RAM, active Sv39, and three U-mode apps in order.")
 PY

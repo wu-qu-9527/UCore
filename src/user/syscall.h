@@ -10,4 +10,7 @@ void user_exit(unsigned long status) __attribute__((noreturn));
 /* Sleep for whole seconds and return zero or a negative error. */
 long user_sleep(unsigned long seconds);
 
+/* Request system shutdown. Return a negative error if firmware returns. */
+long user_shutdown(void);
+
 #endif

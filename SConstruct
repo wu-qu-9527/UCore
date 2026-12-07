@@ -49,6 +49,8 @@ objects = [
     env.Object("build/kernel.o", "src/kernel.c"),
     env.Object("build/kprintf.o", "src/kprintf.c"),
     env.Object("build/user_hello.o", "src/user/hello.c"),
+    env.Object("build/user_sleep.o", "src/user/sleep.c"),
+    env.Object("build/user_shutdown.o", "src/user/shutdown.c"),
     env.Object("build/user_syscall.o", "src/user/syscall.c"),
 ]
 kernel = env.Program("build/kernel.elf", objects)

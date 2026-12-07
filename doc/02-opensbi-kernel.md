@@ -37,4 +37,4 @@ QEMU 加载 `build/kernel.elf`，把内核镜像的最低加载地址交给 Open
 .\run.ps1
 ```
 
-OpenSBI 的启动日志会显示 `Next Address` 为 `0x80200000`，`Next Mode` 为 `S-mode`。随后内核通过 DBCN 输出问候语，约每秒处理一次定时器中断并打印 `Timer tick`，连续打印三次后通过 SRST 让 QEMU 退出。
+OpenSBI 的启动日志会显示 `Next Address` 为 `0x80200000`，`Next Mode` 为 `S-mode`。随后第一个 App 通过内核的 DBCN 调用输出 `Hello world`。第二个 App 等待一次定时器中断，第三个通过内核的 SRST 调用让 QEMU 退出。

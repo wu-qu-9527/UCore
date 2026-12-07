@@ -9,15 +9,10 @@ static void user_puts(const char *text)
 }
 
 __attribute__((section(".user.text"), noreturn))
-void user_main(void)
+void user_hello_app(void)
 {
-    static const char greeting[] __attribute__((section(".user.rodata"))) = "Hello, I'm ug!\n";
-    static const char awake[] __attribute__((section(".user.rodata"))) = "Woke up in U-mode.\n";
+    static const char greeting[] __attribute__((section(".user.rodata"))) = "Hello world\n";
 
     user_puts(greeting);
-    long status = user_sleep(1);
-    if (status == 0) {
-        user_puts(awake);
-    }
-    user_exit(status == 0 ? 0 : 1);
+    user_exit(0);
 }

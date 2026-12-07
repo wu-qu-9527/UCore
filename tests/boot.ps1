@@ -59,33 +59,22 @@ try {
     $expectedSatp = ([uint64]8 -shl 60) -bor ($rootAddress -shr 12)
     $enabledLine = 'Sv39 enabled satp=0x{0:x}' -f $expectedSatp
     $enabledIndex = [Array]::IndexOf($guestLines, $enabledLine)
-    $firstTickIndex = [Array]::IndexOf($guestLines, 'Timer tick 1')
-    if ($enabledIndex -lt 0 -or $firstTickIndex -le $enabledIndex) {
-        throw "Boot test failed: expected Sv39 to be active before timer interrupts.`n$guestOutput"
+    $expectedAppOutput = @(
+        $enabledLine
+        'Hello world'
+        'U-mode hello exited with status 0'
+        'U-mode sleep exited with status 0'
+        'Shutdown.'
+    )
+    if ($enabledIndex -lt 0) {
+        throw "Boot test failed: expected Sv39 to be active before entering U-mode.`n$guestOutput"
+    }
+    $actualAppOutput = $guestLines[$enabledIndex..($guestLines.Length - 1)] -join "`n"
+    if ($actualAppOutput.TrimEnd() -cne ($expectedAppOutput -join "`n")) {
+        throw "Boot test failed: expected the hello, sleep, and shutdown apps to run in order.`n$guestOutput"
     }
 
-    $timerTicks = [regex]::Matches($guestOutput, '(?m)^Timer tick (\d+)\r?$') |
-        ForEach-Object { $_.Groups[1].Value }
-    if (($timerTicks -join ',') -ne '1,2,3') {
-        throw "Boot test failed: expected timer ticks 1, 2, and 3 in order.`n$guestOutput"
-    }
-
-    $greeting = "Hello, I'm ug!"
-    $greetingIndex = [Array]::IndexOf($guestLines, $greeting)
-    $lastGreetingIndex = [Array]::LastIndexOf($guestLines, $greeting)
-    $userAwakeIndex = [Array]::IndexOf($guestLines, 'Woke up in U-mode.')
-    $userExitIndex = [Array]::IndexOf($guestLines, 'U-mode program exited with status 0')
-    if ($greetingIndex -le $enabledIndex -or $greetingIndex -ne $lastGreetingIndex -or
-        $userAwakeIndex -le $greetingIndex -or $userExitIndex -le $userAwakeIndex -or
-        $firstTickIndex -le $userExitIndex) {
-        throw "Boot test failed: expected one U-mode greeting, wakeup, and successful exit before the kernel timer test.`n$guestOutput"
-    }
-    $shutdownIndex = [Array]::IndexOf($guestLines, 'Shutdown.')
-    if ($shutdownIndex -le [Array]::IndexOf($guestLines, 'Timer tick 3')) {
-        throw "Boot test failed: expected the kernel to return from the last timer interrupt and shut down.`n$guestOutput"
-    }
-
-    Write-Output "Boot test passed: S-mode, $MemoryMiB MiB RAM, active Sv39, U-mode greeting, sleep and exit, three timer ticks, and clean shutdown."
+    Write-Output "Boot test passed: S-mode, $MemoryMiB MiB RAM, active Sv39, and three U-mode apps in order."
 } finally {
     $process.Dispose()
 }

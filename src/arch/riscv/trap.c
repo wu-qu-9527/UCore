@@ -38,6 +38,11 @@ bool trap_handle(struct trap_frame *frame)
         case USER_SYS_SLEEP:
             frame->a0 = (uintptr_t)timer_sleep(frame->a0);
             return false;
+        case USER_SYS_SHUTDOWN:
+            kprintf("Shutdown.\n");
+            sbi_shutdown();
+            frame->a0 = (uintptr_t)-1;
+            return false;
         default:
             frame->a0 = (uintptr_t)-1;
             return false;

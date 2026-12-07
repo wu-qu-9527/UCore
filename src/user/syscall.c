@@ -22,3 +22,9 @@ long user_sleep(unsigned long seconds)
 {
     return user_syscall(USER_SYS_SLEEP, seconds);
 }
+
+__attribute__((section(".user.text")))
+long user_shutdown(void)
+{
+    return user_syscall(USER_SYS_SHUTDOWN, 0);
+}

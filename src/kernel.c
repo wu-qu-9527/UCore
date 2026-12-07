@@ -1,13 +1,12 @@
 #include "arch/riscv/fdt.h"
 #include "arch/riscv/sbi.h"
 #include "arch/riscv/sv39.h"
-#include "arch/riscv/timer.h"
 #include "arch/riscv/trap.h"
 #include "kprintf.h"
 
-enum {
-    BOOT_TIMER_TICKS = 3,
-};
+void user_hello_app(void);
+void user_sleep_app(void);
+void user_shutdown_app(void);
 
 enum riscv_privilege_mode {
     RISCV_PRIVILEGE_U = 0,
@@ -68,15 +67,15 @@ void kernel_main(unsigned long hart_id, const void *dtb)
     }
     kprintf("Sv39 enabled satp=0x%lx\n", (unsigned long)satp);
 
-    long user_status = user_run();
-    kprintf("U-mode program exited with status %ld\n", user_status);
+    long status = user_run(user_hello_app);
+    kprintf("U-mode hello exited with status %ld\n", status);
 
-    long timer_status = timer_run(QEMU_VIRT_TIMEBASE_HZ, BOOT_TIMER_TICKS);
-    if (timer_status != 0) {
-        kprintf("SBI timer error %ld\n", timer_status);
+    status = user_run(user_sleep_app);
+    kprintf("U-mode sleep exited with status %ld\n", status);
+
+    status = user_run(user_shutdown_app);
+    kprintf("U-mode shutdown returned with status %ld\n", status);
+    for (;;) {
+        asm volatile("wfi");
     }
-
-    kprintf("Shutdown.\n");
-
-    sbi_shutdown();
 }

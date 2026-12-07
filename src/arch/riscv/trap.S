@@ -102,8 +102,7 @@ user_run:
     csrrc t0, sstatus, t0
     sd t0, TRAP_SSTATUS_OFFSET(sp)
 
-    la t0, user_main
-    csrw sepc, t0
+    csrw sepc, a0
     csrw sscratch, sp
     la sp, __user_stack_top
 
