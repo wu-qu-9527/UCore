@@ -47,7 +47,6 @@ static void print_ram_region(uint64_t base, uint64_t size)
 void kernel_main(unsigned long hart_id, const void *dtb)
 {
     (void)hart_id;
-    kprintf("Hello, I'm ug!\n");
     /* OpenSBI hands control to this kernel in S-mode. */
     print_privilege_mode(RISCV_PRIVILEGE_S);
 
@@ -69,6 +68,9 @@ void kernel_main(unsigned long hart_id, const void *dtb)
         return;
     }
     kprintf("Sv39 enabled satp=0x%lx\n", (unsigned long)satp);
+
+    long user_status = user_run();
+    kprintf("U-mode program exited with status %ld\n", user_status);
 
     long timer_status = timer_run(QEMU_VIRT_TIMEBASE_HZ, BOOT_TIMER_TICKS);
     if (timer_status != 0) {

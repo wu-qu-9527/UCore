@@ -44,8 +44,8 @@ except OSError as error:
     fail(f"could not start {qemu}: {error}")
 
 lines = result.stdout.decode(errors="replace").splitlines()
-if result.returncode != 0 or "Hello, I'm ug!" not in lines:
-    fail("expected the kernel greeting and a clean shutdown.", result)
+if result.returncode != 0:
+    fail("expected a clean shutdown.", result)
 if "Privilege mode: S-mode" not in lines:
     fail("expected the kernel to report S-mode.", result)
 
@@ -72,6 +72,14 @@ if timer_ticks != ["1", "2", "3"]:
 if enabled not in lines or lines.index(enabled) >= lines.index("Timer tick 1"):
     fail("expected Sv39 to be active before timer interrupts.", result)
 
-print(f"Boot test passed: kernel greeting, S-mode, {memory_mib} MiB RAM, "
-      "active Sv39, three timer ticks, and clean shutdown.")
+greeting = "Hello, I'm ug!"
+user_exit = "U-mode program exited with status 0"
+if (lines.count(greeting) != 1 or user_exit not in lines or
+        not lines.index(enabled) < lines.index(greeting) < lines.index(user_exit) < lines.index("Timer tick 1")):
+    fail("expected one U-mode greeting and a successful user exit before timer interrupts.", result)
+if "Shutdown." not in lines or lines.index("Shutdown.") <= lines.index("Timer tick 3"):
+    fail("expected the kernel to return from the last timer interrupt and shut down.", result)
+
+print(f"Boot test passed: S-mode, {memory_mib} MiB RAM, active Sv39, U-mode greeting and exit, "
+      "three timer ticks, and clean shutdown.")
 PY

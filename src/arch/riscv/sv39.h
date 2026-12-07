@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-/* In Bare mode, build the kernel identity map and return the root physical address. */
+/* In Bare mode, map the boot image and return the root physical address. */
 uintptr_t sv39_init(void);
 
 /* Activate the root built by sv39_init and return the verified satp value, or zero on failure. */

@@ -10,6 +10,7 @@ enum {
     PTE_READ = 1 << 1,
     PTE_WRITE = 1 << 2,
     PTE_EXECUTE = 1 << 3,
+    PTE_USER = 1 << 4,
     PTE_ACCESSED = 1 << 6,
     PTE_DIRTY = 1 << 7,
     SATP_MODE_SHIFT = 60,
@@ -19,6 +20,10 @@ enum {
 extern const char __kernel_start[];
 extern const char __kernel_rw_start[];
 extern const char __kernel_end[];
+extern const char __user_text_start[];
+extern const char __user_text_end[];
+extern const char __user_stack_start[];
+extern const char __user_stack_top[];
 
 /* The linker keeps the boot image within one 2 MiB region. */
 static _Alignas(PAGE_SIZE) uint64_t level2[TABLE_ENTRIES];
@@ -40,6 +45,10 @@ uintptr_t sv39_init(void)
     const uintptr_t start = (uintptr_t)__kernel_start;
     const uintptr_t rw_start = (uintptr_t)__kernel_rw_start;
     const uintptr_t end = (uintptr_t)__kernel_end;
+    const uintptr_t user_text_start = (uintptr_t)__user_text_start;
+    const uintptr_t user_text_end = (uintptr_t)__user_text_end;
+    const uintptr_t user_stack_start = (uintptr_t)__user_stack_start;
+    const uintptr_t user_stack_top = (uintptr_t)__user_stack_top;
 
     /* Only level 0 holds leaf entries, so every mapped page is 4 KiB. */
     for (uintptr_t address = start; address < end; address += PAGE_SIZE) {
@@ -48,6 +57,10 @@ uintptr_t sv39_init(void)
             flags |= PTE_EXECUTE;
         } else {
             flags |= PTE_WRITE | PTE_DIRTY;
+        }
+        if ((address >= user_text_start && address < user_text_end) ||
+            (address >= user_stack_start && address < user_stack_top)) {
+            flags |= PTE_USER;
         }
         level0[vpn_index(address, 0)] = make_pte(address, flags);
     }

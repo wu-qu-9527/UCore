@@ -30,9 +30,9 @@ try {
     }
 
     $guestOutput = $stdout.GetAwaiter().GetResult()
-    if ($process.ExitCode -ne 0 -or $guestOutput -notmatch '(?m)^Hello, I''m ug!\r?$') {
+    if ($process.ExitCode -ne 0) {
         $errorOutput = $stderr.GetAwaiter().GetResult()
-        throw "Boot test failed: expected the kernel greeting and a clean shutdown.`n$guestOutput`n$errorOutput"
+        throw "Boot test failed: expected a clean shutdown.`n$guestOutput`n$errorOutput"
     }
     if ($guestOutput -notmatch '(?m)^Privilege mode: S-mode\r?$') {
         throw 'Boot test failed: expected the kernel to report S-mode.'
@@ -70,7 +70,20 @@ try {
         throw "Boot test failed: expected timer ticks 1, 2, and 3 in order.`n$guestOutput"
     }
 
-    Write-Output "Boot test passed: kernel greeting, S-mode, $MemoryMiB MiB RAM, active Sv39, three timer ticks, and clean shutdown."
+    $greeting = "Hello, I'm ug!"
+    $greetingIndex = [Array]::IndexOf($guestLines, $greeting)
+    $lastGreetingIndex = [Array]::LastIndexOf($guestLines, $greeting)
+    $userExitIndex = [Array]::IndexOf($guestLines, 'U-mode program exited with status 0')
+    if ($greetingIndex -le $enabledIndex -or $greetingIndex -ne $lastGreetingIndex -or
+        $userExitIndex -le $greetingIndex -or $firstTickIndex -le $userExitIndex) {
+        throw "Boot test failed: expected one U-mode greeting and a successful user exit before timer interrupts.`n$guestOutput"
+    }
+    $shutdownIndex = [Array]::IndexOf($guestLines, 'Shutdown.')
+    if ($shutdownIndex -le [Array]::IndexOf($guestLines, 'Timer tick 3')) {
+        throw "Boot test failed: expected the kernel to return from the last timer interrupt and shut down.`n$guestOutput"
+    }
+
+    Write-Output "Boot test passed: S-mode, $MemoryMiB MiB RAM, active Sv39, U-mode greeting and exit, three timer ticks, and clean shutdown."
 } finally {
     $process.Dispose()
 }

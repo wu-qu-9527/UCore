@@ -1,31 +1,50 @@
 #include "../../kprintf.h"
+#include "../../user/syscall.h"
 #include "sbi.h"
 #include "timer.h"
 #include "trap.h"
+#include "trap_frame.h"
+
+#include <stdbool.h>
 
 enum {
     SCAUSE_SUPERVISOR_TIMER = 5,
+    SCAUSE_USER_ECALL = 8,
 };
 
-static void supervisor_trap(void) __attribute__((interrupt("supervisor"), aligned(4)));
+void supervisor_trap(void);
 
-static void supervisor_trap(void)
+/* Return true only when the user program has requested exit. */
+bool trap_handle(struct trap_frame *frame)
 {
     unsigned long cause;
     /* On RV64, scause bit 63 marks an interrupt and the low bits give its cause code. */
     asm volatile("csrr %0, scause\n" : "=r"(cause));
     if (cause == ((1UL << 63) | SCAUSE_SUPERVISOR_TIMER)) {
         timer_handle_interrupt();
-        return;
+        return false;
     }
 
-    unsigned long pc;
+    if (cause == SCAUSE_USER_ECALL && (frame->sstatus & SSTATUS_SPP) == 0) {
+        /* ecall is a 32-bit instruction. Resume at the following instruction. */
+        frame->sepc += 4;
+        switch (frame->a7) {
+        case USER_SYS_CONSOLE_PUTCHAR:
+            sbi_console_write_byte((unsigned char)frame->a0);
+            frame->a0 = 0;
+            return false;
+        case USER_SYS_EXIT:
+            return true;
+        default:
+            frame->a0 = (uintptr_t)-1;
+            return false;
+        }
+    }
+
     unsigned long value;
-    /* Save the trapped PC and any trap-specific value, such as a faulting address. */
-    asm volatile("csrr %0, sepc\n\t"
-                 "csrr %1, stval\n"
-                 : "=r"(pc), "=r"(value));
-    kprintf("Unexpected supervisor trap scause=0x%lx sepc=0x%lx stval=0x%lx\n", cause, pc, value);
+    asm volatile("csrr %0, stval\n" : "=r"(value));
+    kprintf("Unexpected supervisor trap scause=0x%lx sepc=0x%lx stval=0x%lx\n",
+            cause, (unsigned long)frame->sepc, value);
     sbi_shutdown();
     /* If firmware returns, park this hart in a wait-for-interrupt loop. */
     for (;;) {
@@ -36,5 +55,6 @@ static void supervisor_trap(void)
 void trap_init(void)
 {
     /* The aligned entry address leaves stvec.MODE at zero for direct dispatch. */
-    asm volatile("csrw stvec, %0\n" :: "r"(supervisor_trap) : "memory");
+    asm volatile("csrw sscratch, zero\n\t"
+                 "csrw stvec, %0\n" :: "r"(supervisor_trap) : "memory");
 }

@@ -44,15 +44,13 @@ GCC 根据操作数和 clobber 理解汇编对周围代码的影响。汇编会�
 
 ### Trap 入口与 CSR 读写
 
-`supervisor_trap()` 先通过 `csrr %0, scause` 读取 trap 原因。出现非预期 trap 时，它进一步读取指令地址 `sepc` 和附加信息 `stval`。两个结果都在输出组中，所以 `%0` 对应 `pc`，`%1` 对应 `value`。 [UCore `trap.c`](../src/arch/riscv/trap.c)
+`trap_handle()` 通过 `csrr %0, scause` 读取 trap 原因。唯一的操作数在输出组中，所以 `%0` 对应接收 CSR 值的变量 `cause`。遇到非预期 trap 时，它还会读取 `stval`，并打印汇编入口保存的 `sepc`。 [UCore `trap.c`](../src/arch/riscv/trap.c)
 
 ```c
-asm volatile("csrr %0, sepc\n\t"
-             "csrr %1, stval\n"
-             : "=r"(pc), "=r"(value));
+asm volatile("csrr %0, scause\n" : "=r"(cause));
 ```
 
-`trap_init()` 用 `asm volatile("csrw stvec, %0\n" :: "r"(supervisor_trap) : "memory");` 写入入口地址。输出组为空，此时 `%0` 是唯一的输入，对应保存函数地址的寄存器。异常后若固件关机调用返回，处理器进入 `asm volatile("wfi\n");` 循环。这是基本汇编形式，只有指令字符串。 [GCC 基本汇编](https://gcc.gnu.org/onlinedocs/gcc/Basic-Asm.html) · [RISC-V S 模式 CSR](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html)
+`trap_init()` 用 `csrw sscratch, zero` 初始化栈切换标记，再用 `csrw stvec, %0` 写入汇编入口地址。输出组为空，此时 `%0` 是 `"r"(supervisor_trap)` 对应的输入寄存器。异常后若固件关机调用返回，处理器进入 `asm volatile("wfi\n");` 循环。这是基本汇编形式，只有指令字符串。 [GCC 基本汇编](https://gcc.gnu.org/onlinedocs/gcc/Basic-Asm.html) · [RISC-V S 模式 CSR](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html)
 
 ### 定时器的寄存器输入和立即数输入
 

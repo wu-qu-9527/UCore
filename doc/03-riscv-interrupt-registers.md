@@ -69,17 +69,17 @@ M 模式有对应的一组寄存器。`mtvec` 指定入口，`mcause`、`mepc`�
 
 1. **保存硬件现场。** 以进入 S 模式为例，CPU 写入 `sepc`、`scause` 和 `stval`，把原特权级写入 `SPP`，把 `SIE` 复制到 `SPIE`，随后清除 `SIE`。这样处理函数能先保存自己需要的上下文。
 2. **跳到入口。** `stvec.MODE = 0` 是 Direct，所有 S 模式 trap 都到 `BASE`。`MODE = 1` 是 Vectored，同步异常仍去 `BASE`，异步中断去 `BASE + 4 × 原因编号`。例如编号 `5` 会去 `BASE + 0x14`。当前 UCore 使用 Direct。 [RISC-V `stvec` 规范](https://docs.riscv.org/reference/isa/priv/supervisor.html)
-3. **由软件保存通用寄存器。** 硬件通过 CSR 保存 trap 信息，栈切换和通用寄存器保存由软件负责。当前 trap 发生在 S 模式，沿用内核栈，并由 GCC 的 `interrupt("supervisor")` 属性生成需要的保存、恢复代码和 `sret`。 [GCC RISC-V 中断函数属性](https://gcc.gnu.org/onlinedocs/gcc/RISC-V-Function-Attributes.html)
+3. **由软件保存通用寄存器。** UCore 在运行用户程序时把内核栈指针保存在 `sscratch`。收到 U 模式 trap 后，汇编入口先切换到内核栈，再保存寄存器。S 模式的 trap 沿用当时的内核栈。 [UCore trap 汇编入口](../src/arch/riscv/trap.S)
 4. **恢复执行。** `sret` 将 `PC` 设为 `sepc`，通过 `SPP` 恢复特权级，通过 `SPIE` 恢复 `SIE`。定时器处理保持 `sepc`，继续原来的执行流。如果页故障处理成功，也可以保留 `sepc` 来重试那条指令。 [RISC-V trap 返回指令](https://docs.riscv.org/reference/isa/v20250508/_attachments/riscv-privileged.pdf#page=65)
 
-`ecall` 是一个对照例子。硬件保存的是 `ecall` 自身的地址。完成服务并准备继续时，处理函数需要推进保存的 `epc`。`ecall` 的编码宽度是 4 字节，所以正常返回的 SBI 调用在固件中把 `mepc` 向前推进 4 字节，再由 `mret` 回到下一条指令。 [RISC-V `ecall` 规范](https://docs.riscv.org/reference/isa/v20250508/_attachments/riscv-privileged.pdf#page=65)
+`ecall` 触发时，硬件保存的是这条指令自身的地址。`ecall` 的编码宽度是 4 字节。UCore 处理用户程序的输出调用后，将保存的 `sepc` 加 4，再用 `sret` 回到 U 模式的下一条指令。程序退出时，汇编入口恢复进入 U 模式前保存的内核现场，从 `user_run()` 返回。SBI 调用则由固件将 `mepc` 加 4，再通过 `mret` 返回。 [UCore trap 处理](../src/arch/riscv/trap.c) · [RISC-V `ecall` 规范](https://docs.riscv.org/reference/isa/v20250508/_attachments/riscv-privileged.pdf#page=65)
 
 ## 对照 `timer_run()` 阅读
 
 1. 内核在启用 Sv39 前调用 `trap_init()`，把 `supervisor_trap()` 装入 `stvec`。`timer_run()` 通过 `csrrc` 保存 `sstatus` 并清除 `SIE`，再初始化计数和触发时间。
 2. `arm_timer()` 用 `time + interval` 设置首次触发时间，随后 `timer_run()` 打开 `sie.STIE`。当前 QEMU `virt` 的频率是 10 MHz，所以间隔 `10000000` 对应约 1 秒。
 3. 主循环在 `SIE = 0` 时检查计数并执行 `wfi`。挂起的定时器仍能唤醒 `wfi`。随后设置 `SIE` 交付中断，处理返回后立即清除 `SIE`，再检查计数。这样即使定时器在检查计数和执行 `wfi` 之间到期，它也会保持挂起，唤醒等待。 [RISC-V `wfi` 规范](https://docs.riscv.org/reference/isa/v20250508/_attachments/riscv-privileged.pdf#page=66)
-4. `supervisor_trap()` 读取 `scause`，并把定时器中断交给 `timer_handle_interrupt()`。还有后续计数时先重新设定触发时间，再打印 `Timer tick`。最后一次中断关闭 `STIE`，`timer_run()` 随后用 `UINT64_MAX` 清除挂起状态并恢复调用前的 `SIE`。
+4. 汇编入口 `supervisor_trap` 保存寄存器，随后由 `trap_handle()` 读取 `scause` 并将定时器中断交给 `timer_handle_interrupt()`。还有后续计数时先重新设定触发时间，再打印 `Timer tick`。最后一次中断关闭 `STIE`，`timer_run()` 随后用 `UINT64_MAX` 清除挂起状态并恢复调用前的 `SIE`。
 
 ## 在本机验证和排查
 
@@ -105,17 +105,17 @@ M 模式有对应的一组寄存器。`mtvec` 指定入口，`mcause`、`mepc`�
 
 ```bash
 ./run.sh -d int -D build/timer-trace.log
-grep -E 'desc=(s_timer|supervisor_ecall)' build/timer-trace.log
+grep -E 'desc=(s_timer|user_ecall|supervisor_ecall)' build/timer-trace.log
 riscv64-unknown-elf-objdump -d --disassemble=supervisor_trap build/kernel.elf
 ```
 
 ```powershell
 qemu-system-riscv64.exe -machine virt -bios default -smp 1 -nographic -kernel .\build\kernel.elf -d int -D .\build\timer-trace.log
-Select-String -LiteralPath .\build\timer-trace.log -Pattern 'desc=(s_timer|supervisor_ecall)'
+Select-String -LiteralPath .\build\timer-trace.log -Pattern 'desc=(s_timer|user_ecall|supervisor_ecall)'
 riscv64-unknown-elf-objdump.exe -d --disassemble=supervisor_trap .\build\kernel.elf
 ```
 
-跟踪里应有三条 `desc=s_timer`，每条单列 `async:1` 和 `cause:0000000000000005`。对应的 RV64 `scause` 把两部分合在一起，得到 `0x8000000000000005`。`desc=supervisor_ecall` 则显示 `async:0` 和原因编号 `9`，其中 `supervisor` 表示发出 `ecall` 时所在的模式。反汇编中的 `sret` 对应定时器处理函数的返回。 [QEMU RISC-V 跟踪事件名称](https://github.com/qemu/qemu/blob/master/target/riscv/cpu.c)
+跟踪里应有三条 `desc=s_timer`，每条单列 `async:1` 和 `cause:0000000000000005`。对应的 RV64 `scause` 把两部分合在一起，得到 `0x8000000000000005`。用户程序输出字符和请求退出时会出现 `desc=user_ecall`，它的 `async` 为 `0`，原因编号为 `8`。内核发起 SBI 调用时会出现 `desc=supervisor_ecall`，原因编号为 `9`。反汇编中的 `sret` 用于从定时器中断或可返回的系统调用恢复执行。 [QEMU RISC-V 跟踪事件名称](https://github.com/qemu/qemu/blob/master/target/riscv/cpu.c)
 
 要查 trap 发生时内核执行到了哪里，取跟踪中 `epc` 或内核日志中 `sepc` 的地址，去掉 `0x` 前缀，在 `riscv64-unknown-elf-objdump -d build/kernel.elf` 的完整反汇编里查找该地址。Windows 对应的命令是 `riscv64-unknown-elf-objdump.exe -d .\build\kernel.elf`。
 

@@ -44,8 +44,10 @@ objects = [
     env.Object("build/sv39.o", f"{riscv_dir}/sv39.c"),
     env.Object("build/timer.o", f"{riscv_dir}/timer.c"),
     env.Object("build/trap.o", f"{riscv_dir}/trap.c"),
+    env.Object("build/trap_entry.o", f"{riscv_dir}/trap.S"),
     env.Object("build/kernel.o", "src/kernel.c"),
     env.Object("build/kprintf.o", "src/kprintf.c"),
+    env.Object("build/user_hello.o", "src/user/hello.c"),
 ]
 kernel = env.Program("build/kernel.elf", objects)
 env.Depends(kernel, linker_script)
