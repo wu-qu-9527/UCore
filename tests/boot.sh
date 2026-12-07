@@ -68,13 +68,13 @@ satp = (8 << 60) | (root_address >> 12)
 enabled = f"Sv39 enabled satp=0x{satp:x}"
 expected = [
     enabled,
-    "Hello world",
-    "U-mode hello exited with status 0",
-    "U-mode sleep exited with status 0",
+    *(["A", "B"] * 10),
+    "U-mode print_a exited with status 0",
+    "U-mode print_b exited with status 0",
     "Shutdown.",
 ]
 if enabled not in lines or lines[lines.index(enabled):] != expected:
-    fail("expected the hello, sleep, and shutdown apps to run in order.", result)
+    fail("expected 10 alternating A and B pairs and successful app exits.", result)
 
-print(f"Boot test passed: S-mode, {memory_mib} MiB RAM, active Sv39, and three U-mode apps in order.")
+print(f"Boot test passed: S-mode, {memory_mib} MiB RAM, active Sv39, and two alternating U-mode apps.")
 PY

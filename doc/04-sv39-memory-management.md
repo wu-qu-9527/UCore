@@ -95,7 +95,7 @@ PTE 的三个 `PPN` 字段合起来指向一个物理页。转换 4 KiB 页时�
    sfence.vma x0, x0
    ```
 
-4. **验证映射。** UCore 的用户代码和常量位于独立的 `R+X+U` 页面，用户栈位于独立的 `R+W+U` 页面。内核和用户程序共用启动时建立的根页表，通过 `U` 位限制用户程序能访问的页面。冒烟测试会确认内核依次启动打印问候语、等待定时器和关机的三个 App。 [UCore 用户页映射](../src/arch/riscv/sv39.c)
+4. **验证映射。** UCore 的用户代码和常量位于独立的 `R+X+U` 页面，用户栈位于独立的 `R+W+U` 页面。内核和用户程序共用启动时建立的根页表，通过 `U` 位限制用户程序能访问的页面。冒烟测试会确认两个 App 交替输出 10 轮 `A`、`B`，随后内核正常关机。 [UCore 用户页映射](../src/arch/riscv/sv39.c)
 
 更新映射后，`sfence.vma` 用于排序页表写入与后续硬件查表，并使匹配的旧转换失效。`sfence.vma x0, x0` 针对当前 hart 的所有虚拟地址和 ASID，也涵盖全局映射。多 hart 共享页表时，还需要让使用该映射的其他 hart 完成同步。 [RISC-V 地址转换缓存同步](https://docs.riscv.org/reference/isa/v20240411/_attachments/riscv-privileged.pdf#page=108)
 

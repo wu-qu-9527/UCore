@@ -6,6 +6,6 @@
 #define USER_CODE_SIZE 0x4000
 #define USER_STACK_BASE 0x14000
 #define USER_STACK_SIZE 0x1000
-#define USER_STACK_COUNT 3
+#define USER_STACK_COUNT 2
 
 #endif

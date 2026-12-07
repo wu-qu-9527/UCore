@@ -7,6 +7,7 @@ enum {
     USER_SYS_EXIT = 1,
     USER_SYS_SLEEP = 2,
     USER_SYS_SHUTDOWN = 3,
+    USER_SYS_YIELD = 4,
 };
 
 #endif

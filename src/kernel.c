@@ -3,7 +3,7 @@
 #include "arch/riscv/sv39.h"
 #include "arch/riscv/trap.h"
 #include "kprintf.h"
-#include "user_apps.h"
+#include "task.h"
 
 enum riscv_privilege_mode {
     RISCV_PRIVILEGE_U = 0,
@@ -64,5 +64,7 @@ void kernel_main(unsigned long hart_id, const void *dtb)
     }
     kprintf("Sv39 enabled satp=0x%lx\n", (unsigned long)satp);
 
-    user_apps_run();
+    task_manager_run();
+    kprintf("Shutdown.\n");
+    sbi_shutdown();
 }

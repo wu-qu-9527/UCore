@@ -1,0 +1,10 @@
+#ifndef UCORE_TASK_H
+#define UCORE_TASK_H
+
+/* Run ready user tasks in round-robin order until all have exited. */
+void task_manager_run(void);
+
+/* Suspend the current user task at its syscall and return when rescheduled. */
+void task_yield(void);
+
+#endif

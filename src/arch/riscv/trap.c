@@ -1,5 +1,6 @@
 #include "../../kprintf.h"
 #include "../../syscall_ids.h"
+#include "../../task.h"
 #include "sbi.h"
 #include "timer.h"
 #include "trap.h"
@@ -37,6 +38,10 @@ bool trap_handle(struct trap_frame *frame)
             return true;
         case USER_SYS_SLEEP:
             frame->a0 = (uintptr_t)timer_sleep(frame->a0);
+            return false;
+        case USER_SYS_YIELD:
+            frame->a0 = 0;
+            task_yield();
             return false;
         case USER_SYS_SHUTDOWN:
             kprintf("Shutdown.\n");

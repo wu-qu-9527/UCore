@@ -45,7 +45,7 @@ app_support = [
     env.Object("build/usr/user_ecall.o", "usr/user_ecall.S"),
 ]
 app_images = []
-for name in ("hello", "sleep", "shutdown"):
+for name in ("print_a", "print_b"):
     app_object = env.Object(f"build/usr/{name}.o", f"usr/{name}.c")
     app = app_env.Program(f"build/usr/{name}.elf", [*app_support, app_object])
     app_env.Depends(app, app_linker_script)
@@ -65,6 +65,8 @@ objects = [
     env.Object("build/trap_entry.o", f"{riscv_dir}/trap.S"),
     env.Object("build/kernel.o", "src/kernel.c"),
     env.Object("build/user_apps.o", "src/user_apps.c"),
+    env.Object("build/task.o", "src/task.c"),
+    env.Object("build/task_switch.o", f"{riscv_dir}/task_switch.S"),
     embedded_apps,
     env.Object("build/kprintf.o", "src/kprintf.c"),
 ]

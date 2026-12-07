@@ -1,6 +1,3 @@
-#include "arch/riscv/sbi.h"
-#include "arch/riscv/trap.h"
-#include "kprintf.h"
 #include "user_apps.h"
 
 #include <stddef.h>
@@ -52,21 +49,15 @@ _Static_assert(sizeof(struct elf_program_header) == 56, "Invalid ELF64 program h
 _Alignas(4096) unsigned char user_code[USER_CODE_SIZE];
 _Alignas(4096) unsigned char user_stacks[USER_STACK_COUNT][USER_STACK_SIZE];
 
-extern const unsigned char user_hello_elf_start[], user_hello_elf_end[];
-extern const unsigned char user_sleep_elf_start[], user_sleep_elf_end[];
-extern const unsigned char user_shutdown_elf_start[], user_shutdown_elf_end[];
+extern const unsigned char user_print_a_elf_start[], user_print_a_elf_end[];
+extern const unsigned char user_print_b_elf_start[], user_print_b_elf_end[];
 
-static const struct {
-    const char *name;
-    const unsigned char *start;
-    const unsigned char *end;
-} apps[] = {
-    {"hello", user_hello_elf_start, user_hello_elf_end},
-    {"sleep", user_sleep_elf_start, user_sleep_elf_end},
-    {"shutdown", user_shutdown_elf_start, user_shutdown_elf_end},
+const struct user_app user_apps[] = {
+    {"print_a", user_print_a_elf_start, user_print_a_elf_end},
+    {"print_b", user_print_b_elf_start, user_print_b_elf_end},
 };
 
-_Static_assert(sizeof(apps) / sizeof(apps[0]) == USER_STACK_COUNT,
+_Static_assert(sizeof(user_apps) / sizeof(user_apps[0]) == USER_STACK_COUNT,
                "Each user app must have its own stack");
 
 static void copy_bytes(void *destination, const void *source, size_t size)
@@ -129,21 +120,8 @@ static uintptr_t load_user_elf(const unsigned char *image, size_t size)
     return header.entry;
 }
 
-void user_apps_run(void)
+uintptr_t user_app_load(const struct user_app *app)
 {
-    for (size_t i = 0; i < sizeof(apps) / sizeof(apps[0]); ++i) {
-        size_t size = (uintptr_t)apps[i].end - (uintptr_t)apps[i].start;
-        uintptr_t entry = load_user_elf(apps[i].start, size);
-        if (entry == 0) {
-            kprintf("Failed to load user ELF: %s\n", apps[i].name);
-            sbi_shutdown();
-            return;
-        }
-        for (size_t offset = 0; offset < USER_STACK_SIZE; ++offset) {
-            user_stacks[i][offset] = 0;
-        }
-        uintptr_t stack_top = USER_STACK_BASE + (i + 1) * USER_STACK_SIZE;
-        long status = user_run(entry, stack_top);
-        kprintf("U-mode %s exited with status %ld\n", apps[i].name, status);
-    }
+    size_t size = (uintptr_t)app->end - (uintptr_t)app->start;
+    return load_user_elf(app->start, size);
 }

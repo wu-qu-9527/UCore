@@ -7,6 +7,5 @@ user_\name\()_elf_start:
 user_\name\()_elf_end:
     .endm
 
-    embed_app hello, build/usr/hello.elf
-    embed_app sleep, build/usr/sleep.elf
-    embed_app shutdown, build/usr/shutdown.elf
+    embed_app print_a, build/usr/print_a.elf
+    embed_app print_b, build/usr/print_b.elf

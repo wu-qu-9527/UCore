@@ -61,9 +61,9 @@ try {
     $enabledIndex = [Array]::IndexOf($guestLines, $enabledLine)
     $expectedAppOutput = @(
         $enabledLine
-        'Hello world'
-        'U-mode hello exited with status 0'
-        'U-mode sleep exited with status 0'
+        ('A', 'B') * 10
+        'U-mode print_a exited with status 0'
+        'U-mode print_b exited with status 0'
         'Shutdown.'
     )
     if ($enabledIndex -lt 0) {
@@ -71,10 +71,10 @@ try {
     }
     $actualAppOutput = $guestLines[$enabledIndex..($guestLines.Length - 1)] -join "`n"
     if ($actualAppOutput.TrimEnd() -cne ($expectedAppOutput -join "`n")) {
-        throw "Boot test failed: expected the hello, sleep, and shutdown apps to run in order.`n$guestOutput"
+        throw "Boot test failed: expected 10 alternating A and B pairs and successful app exits.`n$guestOutput"
     }
 
-    Write-Output "Boot test passed: S-mode, $MemoryMiB MiB RAM, active Sv39, and three U-mode apps in order."
+    Write-Output "Boot test passed: S-mode, $MemoryMiB MiB RAM, active Sv39, and two alternating U-mode apps."
 } finally {
     $process.Dispose()
 }
