@@ -70,7 +70,12 @@ satp = (8 << 60) | (root_address >> 12)
 enabled = f"Sv39 enabled satp=0x{satp:x}"
 if enabled not in lines:
     fail("expected Sv39 to be active before entering U-mode.", result)
-app_lines = lines[lines.index(enabled) + 1:]
+expected_loads = ["Loaded user ELF: print_a", "Loaded user ELF: print_b"]
+load_start = lines.index(enabled) + 1
+app_start = load_start + len(expected_loads)
+app_lines = lines[app_start:]
+if lines[load_start:app_start] != expected_loads or any("Loaded user ELF:" in line for line in app_lines):
+    fail("expected each user ELF to load once before scheduling.", result)
 # App characters can share a line with the kernel's exit message.
 entries = [re.fullmatch(r"([AB]*)(.*)", line).groups() for line in app_lines]
 letters = "".join(prefix for prefix, _ in entries)
@@ -80,8 +85,8 @@ if not app_lines or app_lines[-1] != "Shutdown." or sorted(messages) != expected
     fail("expected both apps to exit successfully before shutdown.", result)
 if letters.count("A") != 10000 or letters.count("B") != 10000:
     fail("expected 10000 A characters and 10000 B characters.", result)
-if not re.search(r"AB+A", letters):
-    fail("expected print_a to resume after print_b ran.", result)
+if not re.search(r"AB+A+B", letters):
+    fail("expected both apps to resume after timer preemption.", result)
 
-print(f"Boot test passed: S-mode, {memory_mib} MiB RAM, active Sv39, and timer-preempted user apps.")
+print(f"Boot test passed: S-mode, {memory_mib} MiB RAM, one load per ELF, and isolated user stacks across preemption.")
 PY

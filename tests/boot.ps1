@@ -63,6 +63,12 @@ try {
         throw "Boot test failed: expected Sv39 to be active before entering U-mode.`n$guestOutput"
     }
     $appLines = $guestLines | Select-Object -Skip ($enabledIndex + 1) | Where-Object { $_ -ne '' }
+    if ($appLines.Count -lt 2 -or $appLines[0] -cne 'Loaded user ELF: print_a' -or
+        $appLines[1] -cne 'Loaded user ELF: print_b' -or
+        ($appLines | Select-Object -Skip 2 | Where-Object { $_ -clike '*Loaded user ELF:*' })) {
+        throw "Boot test failed: expected each user ELF to load once before scheduling.`n$guestOutput"
+    }
+    $appLines = $appLines | Select-Object -Skip 2
     # App characters can share a line with the kernel's exit message.
     $letters = ($appLines | ForEach-Object { [regex]::Match($_, '^[AB]+').Value }) -join ''
     $messages = $appLines | ForEach-Object { $_ -creplace '^[AB]+', '' } | Where-Object { $_ -ne '' }
@@ -78,11 +84,11 @@ try {
     if ([regex]::Matches($letters, 'A').Count -ne 10000 -or [regex]::Matches($letters, 'B').Count -ne 10000) {
         throw "Boot test failed: expected 10000 A characters and 10000 B characters.`n$guestOutput"
     }
-    if ($letters -cnotmatch 'AB+A') {
-        throw "Boot test failed: expected print_a to resume after print_b ran.`n$guestOutput"
+    if ($letters -cnotmatch 'AB+A+B') {
+        throw "Boot test failed: expected both apps to resume after timer preemption.`n$guestOutput"
     }
 
-    Write-Output "Boot test passed: S-mode, $MemoryMiB MiB RAM, active Sv39, and timer-preempted user apps."
+    Write-Output "Boot test passed: S-mode, $MemoryMiB MiB RAM, one load per ELF, and isolated user stacks across preemption."
 } finally {
     $process.Dispose()
 }

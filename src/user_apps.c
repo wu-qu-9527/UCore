@@ -1,4 +1,6 @@
+#include "kprintf.h"
 #include "user_apps.h"
+#include "user_layout.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -46,9 +48,6 @@ struct elf_program_header {
 _Static_assert(sizeof(struct elf_header) == 64, "Invalid ELF64 header layout");
 _Static_assert(sizeof(struct elf_program_header) == 56, "Invalid ELF64 program header layout");
 
-_Alignas(4096) unsigned char user_code[USER_CODE_SIZE];
-_Alignas(4096) unsigned char user_stacks[USER_STACK_COUNT][USER_STACK_SIZE];
-
 extern const unsigned char user_print_a_elf_start[], user_print_a_elf_end[];
 extern const unsigned char user_print_b_elf_start[], user_print_b_elf_end[];
 
@@ -57,8 +56,8 @@ const struct user_app user_apps[] = {
     {"print_b", user_print_b_elf_start, user_print_b_elf_end},
 };
 
-_Static_assert(sizeof(user_apps) / sizeof(user_apps[0]) == USER_STACK_COUNT,
-               "Each user app must have its own stack");
+_Static_assert(sizeof(user_apps) / sizeof(user_apps[0]) == USER_TASK_COUNT,
+               "Each user app must have its own task slot");
 
 static void copy_bytes(void *destination, const void *source, size_t size)
 {
@@ -70,7 +69,7 @@ static void copy_bytes(void *destination, const void *source, size_t size)
     }
 }
 
-static uintptr_t load_user_elf(const unsigned char *image, size_t size)
+static uintptr_t load_user_elf(const unsigned char *image, size_t size, unsigned char *code)
 {
     struct elf_header header;
     struct elf_program_header segment;
@@ -111,17 +110,21 @@ static uintptr_t load_user_elf(const unsigned char *image, size_t size)
         return 0;
     }
 
-    copy_bytes(user_code, image + load.offset, load.filesz);
-    for (size_t i = load.filesz; i < sizeof(user_code); ++i) {
-        user_code[i] = 0;
+    copy_bytes(code, image + load.offset, load.filesz);
+    for (size_t i = load.filesz; i < USER_CODE_SIZE; ++i) {
+        code[i] = 0;
     }
-    /* The same user virtual window held the previous app's instructions. */
+    /* Make the loaded instructions visible to later instruction fetches on this hart. */
     asm volatile("fence.i" ::: "memory");
     return header.entry;
 }
 
-uintptr_t user_app_load(const struct user_app *app)
+uintptr_t user_app_load(const struct user_app *app, unsigned char *code)
 {
     size_t size = (uintptr_t)app->end - (uintptr_t)app->start;
-    return load_user_elf(app->start, size);
+    uintptr_t entry = load_user_elf(app->start, size, code);
+    if (entry != 0) {
+        kprintf("Loaded user ELF: %s\n", app->name);
+    }
+    return entry;
 }

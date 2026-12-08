@@ -64,7 +64,7 @@ void kernel_main(unsigned long hart_id, const void *dtb)
     }
     kprintf("Sv39 enabled satp=0x%lx\n", (unsigned long)satp);
 
-    task_manager_run();
+    task_manager_run(root_address);
     kprintf("Shutdown.\n");
     sbi_shutdown();
 }
