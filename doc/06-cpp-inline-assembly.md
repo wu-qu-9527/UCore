@@ -50,7 +50,7 @@ GCC 根据操作数和 clobber 理解汇编对周围代码的影响。汇编会�
 asm volatile("csrr %0, scause\n" : "=r"(cause));
 ```
 
-`trap_init()` 用 `csrw sscratch, zero` 初始化栈切换标记，再用 `csrw stvec, %0` 写入汇编入口地址。输出组为空，此时 `%0` 是 `"r"(supervisor_trap)` 对应的输入寄存器。异常后若固件关机调用返回，处理器进入 `asm volatile("wfi\n");` 循环。这是基本汇编形式，只有指令字符串。 [GCC 基本汇编](https://gcc.gnu.org/onlinedocs/gcc/Basic-Asm.html) · [RISC-V S 模式 CSR](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html)
+`trap_init()` 用 `csrw sscratch, zero` 初始化栈切换标记，再用 `csrw stvec, %0` 写入向量表地址和 Vectored 模式位。输出组为空，`%0` 是 `"r"(stvec)` 对应的输入寄存器。异常后若固件关机调用返回，处理器进入 `asm volatile("wfi\n");` 循环。这是基本汇编形式，只有指令字符串。 [GCC 基本汇编](https://gcc.gnu.org/onlinedocs/gcc/Basic-Asm.html) · [RISC-V S 模式 CSR](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html)
 
 ### 定时器的寄存器输入和立即数输入
 

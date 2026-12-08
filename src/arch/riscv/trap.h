@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-/* Install the direct S-mode trap entry for the boot hart. */
+/* Install the S-mode trap vector table for the boot hart. */
 void trap_init(void);
 
 /* Start an app in U-mode with the given entry and stack top, and return its exit status. */

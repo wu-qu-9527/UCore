@@ -23,7 +23,7 @@ sequenceDiagram
 
 OpenSBI 将 `mstatus.MPP` 设为 S 态，将 `mepc` 设为内核入口 `_start` 的地址 `0x80200000`，然后执行 `mret`。CPU 根据这两个 CSR 切到 S 态并从 `_start` 取指。此时 `a0` 传入 hart ID，`a1` 传入设备树地址。`_start` 设置内核栈，再调用 `kernel_main()`。 [OpenSBI 的模式切换](https://github.com/riscv-software-src/opensbi/blob/v1.8.1/lib/sbi/sbi_hart.c#L714-L777) · [UCore 启动汇编](../src/arch/riscv/boot.S) · [OpenSBI 启动与 SBI 调用](02-opensbi-kernel.md)
 
-内核通过 `trap_init()` 将 `stvec` 指向四字节对齐的 `supervisor_trap`，将 `sscratch` 清零，再建立并启用内核的 Sv39 页表。每个 App 的根页表将代码和常量从虚拟地址 `0x10000` 起映射为 `R+X+U`，将自己的栈页从 `0x14000` 起映射为 `R+W+U`。各页表共享 `U` 位为零的内核映射，供 S 态访问代码和栈的后备内存，也保证用户态进入 trap 时可以直接执行内核代码并切换到内核栈。 [Trap 初始化](../src/arch/riscv/trap.c) · [Sv39 页表实现](../src/arch/riscv/sv39.c) · [用户区域布局](../src/user_layout.h)
+内核通过 `trap_init()` 将 `sscratch` 清零，将 256 字节对齐的向量表地址与 Vectored 模式位写入 `stvec`，再建立并启用内核的 Sv39 页表。每个 App 的根页表将代码和常量从虚拟地址 `0x10000` 起映射为 `R+X+U`，将自己的栈页从 `0x14000` 起映射为 `R+W+U`。各页表共享 `U` 位为零的内核映射，供 S 态访问代码和栈的后备内存，也保证用户态进入 trap 时可以直接执行内核代码并切换到内核栈。 [Trap 初始化](../src/arch/riscv/trap.c) · [Sv39 页表实现](../src/arch/riscv/sv39.c) · [用户区域布局](../src/user_layout.h)
 
 ## 内核从 S 态进入 U 态
 
@@ -39,7 +39,7 @@ SCons 将 `usr/` 中的两个 App 分别链接为 `build/usr/print_a.elf` 和 `b
 
 这两个 App 调用 `user_putchar()` 和 `user_exit()`。这些函数将各自的调用编号和参数交给汇编入口 `user_syscall()`。入口把编号放进 `a7`，把参数放进 `a0`，然后执行 `ecall`。 [用户接口实现](../usr/syscall.c) · [共享调用编号](../src/syscall_ids.h) · [RISC-V `ecall` 入口](../usr/user_ecall.S)
 
-OpenSBI 配置的 `medeleg` 将 U 态 `ecall` 委托给 S 态。硬件把原因 `8` 写入 `scause`，把 `ecall` 自身的地址保存到 `sepc`，将来源特权级记入 `SPP`，把 `SIE` 保存到 `SPIE` 再清除 `SIE`。随后 CPU 跳到 `stvec` 指定的入口，此时 `sp` 仍保存着用户栈指针。 [OpenSBI 异常委托](https://github.com/riscv-software-src/opensbi/blob/v1.8.1/lib/sbi/sbi_hart.c#L195-L230) · [RISC-V S 态 trap 规范](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html)
+OpenSBI 配置的 `medeleg` 将 U 态 `ecall` 委托给 S 态。硬件把原因 `8` 写入 `scause`，把 `ecall` 自身的地址保存到 `sepc`，将来源特权级记入 `SPP`，把 `SIE` 保存到 `SPIE` 再清除 `SIE`。同步异常从向量表的第 0 项跳到 `supervisor_trap`，此时 `sp` 仍保存着用户栈指针。 [OpenSBI 异常委托](https://github.com/riscv-software-src/opensbi/blob/v1.8.1/lib/sbi/sbi_hart.c#L195-L230) · [RISC-V S 态 trap 规范](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html)
 
 汇编入口先交换 `sp` 和 `sscratch`。`bnez` 检查交换后的 `sp`，也就是进入 trap 之前 `sscratch` 的值。
 
@@ -60,7 +60,7 @@ csrrw sp, sscratch, sp
 2. 汇编读取 `sepc` 和 `sstatus`，并写到同一份 trap frame。如果来自 U 态，接着从 `user_run()` 保存的内核现场取回内核的 `gp` 和 `tp`。
 3. `mv a0, sp` 把 trap frame 的地址作为参数传给 C 函数 `trap_handle()`。此时硬件寄存器 `a0` 用于传递指针，用户原来的参数已经保存在 `frame->a0`。 [帧布局](../src/arch/riscv/trap_frame.h) · [C 处理函数](../src/arch/riscv/trap.c)
 
-以前使用 GCC 的 `interrupt("supervisor")` 属性时，编译器用进入函数时的 `sp` 压栈。U 态 trap 若直接走这个入口，保存寄存器的指令会在 `SUM=0` 时尝试写入用户页并触发页故障。现在 `.align 2` 负责入口的 4 字节对齐，汇编负责栈切换、保存和恢复现场，普通 C 函数 `trap_handle()` 负责分发。 [UCore 汇编入口](../src/arch/riscv/trap.S) · [GCC 中断函数属性](https://gcc.gnu.org/onlinedocs/gcc/RISC-V-Attributes.html) · [GNU 汇编器 RISC-V 对齐指令](https://sourceware.org/binutils/docs/as/RISC_002dV_002dDirectives.html)
+以前使用 GCC 的 `interrupt("supervisor")` 属性时，编译器用进入函数时的 `sp` 压栈。U 态 trap 若直接走这个入口，保存寄存器的指令会在 `SUM=0` 时尝试写入用户页并触发页故障。现在向量表的跳转指令进入 `supervisor_trap`，由汇编切换栈并保存和恢复现场，由 C 函数 `trap_handle()` 分发。 [UCore 汇编入口](../src/arch/riscv/trap.S) · [GCC 中断函数属性](https://gcc.gnu.org/onlinedocs/gcc/RISC-V-Attributes.html) · [GNU 汇编器 RISC-V 对齐指令](https://sourceware.org/binutils/docs/as/RISC_002dV_002dDirectives.html)
 
 ## 内核请求 M 态输出字符，再回到 U 态
 

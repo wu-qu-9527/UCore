@@ -38,7 +38,25 @@
     .endm
 
     .text
-    .align 2
+    .balign 256
+    .globl supervisor_trap_vector
+    .type supervisor_trap_vector, @function
+supervisor_trap_vector:
+    # Slot zero handles exceptions. The other slots cover RV64 interrupt causes.
+    # Save the assembler options for restoration after the table.
+    .option push
+    # Hardware indexes the table in four-byte steps, so disable compressed jumps.
+    .option norvc
+    # Keep table entries out of linker relaxation even if enabled for the build.
+    .option norelax
+    # Emit one jump per slot at assembly time.
+    .rept 64
+    j supervisor_trap
+    .endr
+    # Restore the assembler options before the common trap handler.
+    .option pop
+    .size supervisor_trap_vector, . - supervisor_trap_vector
+
     .globl supervisor_trap
     .type supervisor_trap, @function
 supervisor_trap:

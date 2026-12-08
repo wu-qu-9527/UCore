@@ -9,11 +9,12 @@
 #include <stdbool.h>
 
 enum {
+    STVEC_MODE_VECTORED = 1,
     SCAUSE_SUPERVISOR_TIMER = 5,
     SCAUSE_USER_ECALL = 8,
 };
 
-void supervisor_trap(void);
+void supervisor_trap_vector(void);
 
 /* Return true only when the user program has requested exit. */
 bool trap_handle(struct trap_frame *frame)
@@ -80,7 +81,8 @@ bool trap_handle(struct trap_frame *frame)
 
 void trap_init(void)
 {
-    /* The aligned entry address leaves stvec.MODE at zero for direct dispatch. */
+    const uintptr_t stvec = (uintptr_t)supervisor_trap_vector | STVEC_MODE_VECTORED;
+
     asm volatile("csrw sscratch, zero\n\t"
-                 "csrw stvec, %0\n" :: "r"(supervisor_trap) : "memory");
+                 "csrw stvec, %0\n" :: "r"(stvec) : "memory");
 }

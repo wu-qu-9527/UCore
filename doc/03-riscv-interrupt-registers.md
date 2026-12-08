@@ -31,7 +31,7 @@ RISC-V 默认由 M 模式处理 trap。M 模式固件可以通过 `mideleg` 委�
 
 UCore 的两条路径可以在同一份 QEMU 跟踪里看到：
 
-- **定时器到期**。`mideleg[5]` 将 S 模式定时器中断委托给 S 模式，CPU 使用 `stvec` 进入 UCore 的 `supervisor_trap()`。
+- **定时器到期**。`mideleg[5]` 将 S 模式定时器中断委托给 S 模式，CPU 从向量表的第 5 项跳到 `supervisor_trap`。
 - **内核请求 SBI 服务**。UCore 在 S 模式执行 `ecall`，产生原因编号 `9` 的同步异常。在当前启动配置下，该异常交给 M 模式的 OpenSBI，用于串口输出、设置定时器和关机。 [OpenSBI 与 UCore 的调用](02-opensbi-kernel.md)
 
 ## 寄存器速查
@@ -42,7 +42,7 @@ UCore 的两条路径可以在同一份 QEMU 跟踪里看到：
 | `sip.STIP`（位 5） | S 模式定时器中断已挂起 | 触发时间到达后置位。调试时用它确认定时器是否已经到期。SBI 设置未来的触发时间时会清除这次挂起状态。 |
 | `sie.STIE`（位 5） | 允许 S 模式定时器这一中断源 | 设置首次触发时间后置位，收到最后一次中断或重新设置定时器失败时清零。 |
 | `sstatus.SIE`（位 1） | CPU 在 S 模式执行时的全局中断开关 | 配置期间保持清零。`wfi` 唤醒后短暂置位，让挂起的定时器中断进入处理函数。 |
-| `stvec` | S 模式陷阱入口，高位存基址，低两位指定模式 | 写入四字节对齐的 `supervisor_trap` 地址，低两位为 `0`，表示所有 S 模式陷阱进入同一个入口。 |
+| `stvec` | S 模式陷阱入口，高位存基址，低两位指定模式 | 使用按 256 字节对齐的 `supervisor_trap_vector` 作为基址，模式设为 `1`（Vectored）。 |
 | `scause` | 触发陷阱的原因。RV64 的位 63 表示中断，低位存原因编号 | 处理函数匹配 `0x8000000000000005`，其中原因编号 `5` 表示 S 模式定时器中断。 |
 | `sepc` | 进入陷阱时保存的指令地址 | 异常日志用它定位现场。定时器处理完成后，`sret` 从 `sepc` 指向的位置恢复执行。 |
 | `stval` | 与异常有关的附加值 | 调试页故障时，非零值可给出出错的虚拟地址。需要结合 `scause` 解读，具体事件也可能给出零。 |
@@ -68,7 +68,7 @@ M 模式有对应的一组寄存器。`mtvec` 指定入口，`mcause`、`mepc`�
 ## CPU 进入和退出 Trap 时做了什么
 
 1. **保存硬件现场。** 以进入 S 模式为例，CPU 写入 `sepc`、`scause` 和 `stval`，把原特权级写入 `SPP`，把 `SIE` 复制到 `SPIE`，随后清除 `SIE`。这样处理函数能先保存自己需要的上下文。
-2. **跳到入口。** `stvec.MODE = 0` 是 Direct，所有 S 模式 trap 都到 `BASE`。`MODE = 1` 是 Vectored，同步异常仍去 `BASE`，异步中断去 `BASE + 4 × 原因编号`。例如编号 `5` 会去 `BASE + 0x14`。当前 UCore 使用 Direct。 [RISC-V `stvec` 规范](https://docs.riscv.org/reference/isa/priv/supervisor.html)
+2. **跳到入口。** `stvec.MODE = 0` 是 Direct，所有 S 模式 trap 都到 `BASE`。UCore 使用 Vectored（`MODE = 1`），同步异常进入 `BASE`，异步中断进入 `BASE + 4 × 原因编号`。例如定时器中断进入 `BASE + 0x14`。每个表项用一条 4 字节的跳转指令进入 `supervisor_trap`。 [RISC-V `stvec` 规范](https://docs.riscv.org/reference/isa/priv/supervisor.html)
 3. **由软件保存通用寄存器。** UCore 在运行用户程序时把内核栈指针保存在 `sscratch`。收到 U 模式 trap 后，汇编入口先切换到内核栈，再保存寄存器。S 模式的 trap 沿用当时的内核栈。 [UCore trap 汇编入口](../src/arch/riscv/trap.S)
 4. **恢复执行。** `sret` 将 `PC` 设为 `sepc`，通过 `SPP` 恢复特权级，通过 `SPIE` 恢复 `SIE`。定时器处理保持 `sepc`，继续原来的执行流。如果页故障处理成功，也可以保留 `sepc` 来重试那条指令。 [RISC-V trap 返回指令](https://docs.riscv.org/reference/isa/v20250508/_attachments/riscv-privileged.pdf#page=65)
 
@@ -76,7 +76,7 @@ M 模式有对应的一组寄存器。`mtvec` 指定入口，`mcause`、`mepc`�
 
 ## 对照 `timer_sleep()` 阅读
 
-1. 内核在启用 Sv39 前调用 `trap_init()`，把 `supervisor_trap` 装入 `stvec`。`timer_sleep()` 调用 `timer_wait()`，后者通过 `csrrc` 保存 `sstatus` 并清除 `SIE`，再初始化计数和触发时间。
+1. 内核在启用 Sv39 前调用 `trap_init()`，把向量表地址与模式位写入 `stvec`。`timer_sleep()` 调用 `timer_wait()`，后者通过 `csrrc` 保存 `sstatus` 并清除 `SIE`，再初始化计数和触发时间。
 2. `arm_timer()` 用 `time + interval` 设置首次触发时间，随后 `timer_wait()` 打开 `sie.STIE`。当前 QEMU `virt` 的频率是 10 MHz，所以间隔 `10000000` 对应约 1 秒。
 3. 主循环在 `SIE = 0` 时检查计数并执行 `wfi`。挂起的定时器仍能唤醒 `wfi`。随后设置 `SIE` 交付中断，处理返回后立即清除 `SIE`，再检查计数。这样即使定时器在检查计数和执行 `wfi` 之间到期，它也会保持挂起，唤醒等待。 [RISC-V `wfi` 规范](https://docs.riscv.org/reference/isa/v20250508/_attachments/riscv-privileged.pdf#page=66)
 4. 汇编入口 `supervisor_trap` 保存寄存器，随后由 `trap_handle()` 读取 `scause` 并将定时器中断交给 `timer_handle_interrupt()`。睡眠等待一次中断，处理函数关闭 `STIE`，`timer_wait()` 随后用 `UINT64_MAX` 清除挂起状态并恢复调用前的 `SIE`。
@@ -106,12 +106,14 @@ M 模式有对应的一组寄存器。`mtvec` 指定入口，`mcause`、`mepc`�
 ```bash
 ./run.sh -icount shift=8 -d int -D build/timer-trace.log
 grep -E 'desc=(s_timer|user_ecall|supervisor_ecall)' build/timer-trace.log
+riscv64-unknown-elf-objdump -d --disassemble=supervisor_trap_vector build/kernel.elf
 riscv64-unknown-elf-objdump -d --disassemble=supervisor_trap build/kernel.elf
 ```
 
 ```powershell
 qemu-system-riscv64.exe -machine virt -bios default -smp 1 -nographic -kernel .\build\kernel.elf -d int -D .\build\timer-trace.log
 Select-String -LiteralPath .\build\timer-trace.log -Pattern 'desc=(s_timer|user_ecall|supervisor_ecall)'
+riscv64-unknown-elf-objdump.exe -d --disassemble=supervisor_trap_vector .\build\kernel.elf
 riscv64-unknown-elf-objdump.exe -d --disassemble=supervisor_trap .\build\kernel.elf
 ```
 
