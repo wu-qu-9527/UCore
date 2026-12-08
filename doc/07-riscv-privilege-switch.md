@@ -78,6 +78,8 @@ csrrw sp, sscratch, sp
 
 每个 App 完成 10000 次打印后，通过 `USER_SYS_EXIT` 以状态 `0` 退出。`trap_handle()` 返回 `true`，汇编跳到 `.Luser_exit`。它取出退出状态，释放本次 trap 保存的用户现场，再恢复 `user_run()` 进入 U 态前保存的内核寄存器、内核栈和 `sstatus`。此时 CPU 已在 S 态，普通的 `ret` 使用恢复后的 `ra` 回到 `task_start()`。任务记录退出状态后切回任务管理器，由管理器继续调度就绪任务。任务管理器运行完两个 App 后返回，内核调用 OpenSBI 关机。 [用户程序](../usr/print_a.c) · [退出路径](../src/arch/riscv/trap.S) · [内核启动流程](../src/kernel.c)
 
+如果 U 态程序触发页故障或非法指令等同步异常，内核记录 `scause`、`sepc` 和 `stval`，通过同一条退出路径返回状态 `-1`。调度器随后继续运行其他就绪任务。S 态异常会记录诊断信息并请求关机。 [异常处理](../src/arch/riscv/trap.c)
+
 ## 在 QEMU 中验证
 
 在 Linux 上从仓库根目录运行以下命令。

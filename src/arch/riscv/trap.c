@@ -8,27 +8,31 @@
 
 #include <stdbool.h>
 
+/* On RV64, bit 63 of scause distinguishes interrupts from exceptions. */
+#define SCAUSE_INTERRUPT (1UL << 63)
+
 enum {
     STVEC_MODE_VECTORED = 1,
     SCAUSE_SUPERVISOR_TIMER = 5,
     SCAUSE_USER_ECALL = 8,
+    USER_EXCEPTION_EXIT_STATUS = -1,
 };
 
 void supervisor_trap_vector(void);
 
-/* Return true only when the user program has requested exit. */
+/* Return true to end user_run() with the status stored in frame->a0. */
 bool trap_handle(struct trap_frame *frame)
 {
+    const bool from_user = (frame->sstatus & SSTATUS_SPP) == 0;
     unsigned long cause;
-    /* On RV64, scause bit 63 marks an interrupt and the low bits give its cause code. */
     asm volatile("csrr %0, scause\n" : "=r"(cause));
-    if (cause == ((1UL << 63) | SCAUSE_SUPERVISOR_TIMER)) {
+    if (cause == (SCAUSE_INTERRUPT | SCAUSE_SUPERVISOR_TIMER)) {
         /*
          * SPP records where the interrupt arrived. S-mode handles kernel timer
          * waits. From U-mode, check the slice deadline before preempting because
          * an interrupt can remain pending briefly after the timer is rearmed.
          */
-        if ((frame->sstatus & SSTATUS_SPP) != 0) {
+        if (!from_user) {
             timer_handle_interrupt();
         } else if (timer_slice_expired()) {
             task_yield();
@@ -36,7 +40,7 @@ bool trap_handle(struct trap_frame *frame)
         return false;
     }
 
-    if (cause == SCAUSE_USER_ECALL && (frame->sstatus & SSTATUS_SPP) == 0) {
+    if (from_user && cause == SCAUSE_USER_ECALL) {
         /* ecall is a 32-bit instruction. Resume at the following instruction. */
         frame->sepc += 4;
         switch (frame->a7) {
@@ -68,10 +72,17 @@ bool trap_handle(struct trap_frame *frame)
         }
     }
 
-    unsigned long value;
-    asm volatile("csrr %0, stval\n" : "=r"(value));
+    unsigned long trap_value;
+    asm volatile("csrr %0, stval\n" : "=r"(trap_value));
+    if (from_user && (cause & SCAUSE_INTERRUPT) == 0) {
+        kprintf("User exception scause=0x%lx sepc=0x%lx stval=0x%lx\n",
+                cause, (unsigned long)frame->sepc, trap_value);
+        frame->a0 = (uintptr_t)USER_EXCEPTION_EXIT_STATUS;
+        return true;
+    }
+
     kprintf("Unexpected supervisor trap scause=0x%lx sepc=0x%lx stval=0x%lx\n",
-            cause, (unsigned long)frame->sepc, value);
+            cause, (unsigned long)frame->sepc, trap_value);
     sbi_shutdown();
     /* If firmware returns, park this hart in a wait-for-interrupt loop. */
     for (;;) {
