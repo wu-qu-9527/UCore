@@ -37,10 +37,12 @@ env = Environment(
 )
 
 SConsignFile("build/.sconsign")
+memory = env.Object("build/memory.o", "src/memory.c")
 app_linker_script = "usr/app.ld"
 app_env = env.Clone()
 app_env.Append(LINKFLAGS=["-T", app_linker_script])
 app_support = [
+    memory,
     env.Object("build/usr/syscall.o", "usr/syscall.c"),
     env.Object("build/usr/user_ecall.o", "usr/user_ecall.S"),
 ]
@@ -67,6 +69,7 @@ objects = [
     env.Object("build/user_apps.o", "src/user_apps.c"),
     env.Object("build/task.o", "src/task.c"),
     env.Object("build/task_switch.o", f"{riscv_dir}/task_switch.S"),
+    memory,
     embedded_apps,
     env.Object("build/kprintf.o", "src/kprintf.c"),
 ]

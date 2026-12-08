@@ -3,6 +3,7 @@
 #include "arch/riscv/timer.h"
 #include "arch/riscv/trap.h"
 #include "kprintf.h"
+#include "memory.h"
 #include "task.h"
 #include "user_apps.h"
 #include "user_layout.h"
@@ -65,9 +66,7 @@ static bool task_init_all(void)
             kprintf("Failed to load user ELF: %s\n", app->name);
             return false;
         }
-        for (size_t offset = 0; offset < USER_STACK_SIZE; ++offset) {
-            user_stacks[i][offset] = 0;
-        }
+        memset(user_stacks[i], 0, USER_STACK_SIZE);
         task->entry = entry;
         task->page_table_root = sv39_init_user(i, (uintptr_t)user_code[i], (uintptr_t)user_stacks[i]);
         task->context.ra = (uintptr_t)task_start;

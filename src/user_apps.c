@@ -1,4 +1,5 @@
 #include "kprintf.h"
+#include "memory.h"
 #include "user_apps.h"
 #include "user_layout.h"
 
@@ -59,27 +60,17 @@ const struct user_app user_apps[] = {
 _Static_assert(sizeof(user_apps) / sizeof(user_apps[0]) == USER_TASK_COUNT,
                "Each user app must have its own task slot");
 
-static void copy_bytes(void *destination, const void *source, size_t size)
-{
-    unsigned char *out = destination;
-    const unsigned char *in = source;
-
-    for (size_t i = 0; i < size; ++i) {
-        out[i] = in[i];
-    }
-}
-
 static uintptr_t load_user_elf(const unsigned char *image, size_t size, unsigned char *code)
 {
+    static const unsigned char elf_magic[] = {0x7f, 'E', 'L', 'F'};
     struct elf_header header;
     struct elf_program_header segment;
 
     if (size < sizeof(header)) {
         return 0;
     }
-    copy_bytes(&header, image, sizeof(header));
-    if (header.ident[0] != 0x7f || header.ident[1] != 'E' ||
-        header.ident[2] != 'L' || header.ident[3] != 'F' ||
+    memcpy(&header, image, sizeof(header));
+    if (memcmp(header.ident, elf_magic, sizeof(elf_magic)) != 0 ||
         header.ident[4] != ELF_CLASS_64 || header.ident[5] != ELF_DATA_LITTLE_ENDIAN ||
         header.ident[6] != ELF_VERSION_CURRENT || header.version != ELF_VERSION_CURRENT ||
         header.type != ELF_TYPE_EXEC || header.machine != ELF_MACHINE_RISCV ||
@@ -91,7 +82,7 @@ static uintptr_t load_user_elf(const unsigned char *image, size_t size, unsigned
 
     struct elf_program_header load = {0};
     for (size_t i = 0; i < header.phnum; ++i) {
-        copy_bytes(&segment, image + header.phoff + i * sizeof(segment), sizeof(segment));
+        memcpy(&segment, image + header.phoff + i * sizeof(segment), sizeof(segment));
         if (segment.type == ELF_SEGMENT_RISCV_ATTRIBUTES) {
             continue;
         }
@@ -110,10 +101,8 @@ static uintptr_t load_user_elf(const unsigned char *image, size_t size, unsigned
         return 0;
     }
 
-    copy_bytes(code, image + load.offset, load.filesz);
-    for (size_t i = load.filesz; i < USER_CODE_SIZE; ++i) {
-        code[i] = 0;
-    }
+    memcpy(code, image + load.offset, load.filesz);
+    memset(code + load.filesz, 0, USER_CODE_SIZE - load.filesz);
     /* Make the loaded instructions visible to later instruction fetches on this hart. */
     asm volatile("fence.i" ::: "memory");
     return header.entry;
