@@ -53,3 +53,43 @@ int memcmp(const void *left, const void *right, size_t size)
     }
     return 0;
 }
+
+void *memchr(const void *source, int value, size_t size)
+{
+    const unsigned char *bytes = source;
+
+    for (size_t i = 0; i < size; ++i) {
+        if (bytes[i] == (unsigned char)value) {
+            return (void *)(bytes + i);
+        }
+    }
+    return NULL;
+}
+
+size_t strlen(const char *string)
+{
+    const char *end = string;
+
+    while (*end != '\0') {
+        ++end;
+    }
+    return end - string;
+}
+
+size_t strnlen(const char *string, size_t limit)
+{
+    const char *end = memchr(string, '\0', limit);
+    return end == NULL ? limit : (size_t)(end - string);
+}
+
+char *strrchr(const char *string, int value)
+{
+    const char *last = NULL;
+
+    do {
+        if (*string == (char)value) {
+            last = string;
+        }
+    } while (*string++ != '\0');
+    return (char *)last;
+}

@@ -20,6 +20,7 @@ compile_flags = arch_flags + [
     "-Wall", "-Wextra", "-O2", "-g",
 ]
 riscv_dir = "src/arch/riscv"
+libfdt_dir = "third_party/libfdt"
 linker_script = f"{riscv_dir}/kernel.ld"
 
 env = Environment(
@@ -56,7 +57,11 @@ for name in ("print_a", "print_b"):
 embedded_apps = env.Object("build/user_images.o", "src/user_images.S")
 env.Depends(embedded_apps, app_images)
 
-env.Append(LINKFLAGS=["-T", linker_script])
+env.Append(CPPPATH=[libfdt_dir], LINKFLAGS=["-T", linker_script])
+libfdt_objects = [
+    env.Object(f"build/libfdt/{name}.o", f"{libfdt_dir}/{name}.c")
+    for name in ("fdt", "fdt_ro", "fdt_check")
+]
 objects = [
     env.Object("build/boot.o", f"{riscv_dir}/boot.S"),
     env.Object("build/fdt.o", f"{riscv_dir}/fdt.c"),
@@ -73,6 +78,7 @@ objects = [
     memory,
     embedded_apps,
     env.Object("build/kprintf.o", "src/kprintf.c"),
+    *libfdt_objects,
 ]
 kernel = env.Program("build/kernel.elf", objects)
 env.Depends(kernel, linker_script)
