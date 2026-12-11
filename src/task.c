@@ -3,12 +3,13 @@
 #include "arch/riscv/timer.h"
 #include "arch/riscv/trap.h"
 #include "kprintf.h"
-#include "memory.h"
+#include "page_pool.h"
 #include "task.h"
 #include "user_apps.h"
 #include "user_layout.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 
 enum task_state {
     TASK_READY,
@@ -20,18 +21,20 @@ enum {
     TASK_KERNEL_STACK_SIZE = 4096,
 };
 
+_Static_assert(USER_STACK_SIZE == PAGE_POOL_PAGE_SIZE, "Each user stack must fit one pool page");
+
 struct task {
     struct task_context context;
     enum task_state state;
     uintptr_t entry;
     uintptr_t page_table_root;
+    void *user_stack;
     long exit_status;
 };
 
 static struct task tasks[USER_TASK_COUNT];
 static _Alignas(16) unsigned char kernel_stacks[USER_TASK_COUNT][TASK_KERNEL_STACK_SIZE];
 static _Alignas(SV39_PAGE_SIZE) unsigned char user_code[USER_TASK_COUNT][USER_CODE_SIZE];
-static _Alignas(SV39_PAGE_SIZE) unsigned char user_stacks[USER_TASK_COUNT][USER_STACK_SIZE];
 static struct task_context manager_context;
 static struct task *running_task;
 
@@ -66,9 +69,13 @@ static bool task_init_all(void)
             kprintf("Failed to load user ELF: %s\n", app->name);
             return false;
         }
-        memset(user_stacks[i], 0, USER_STACK_SIZE);
+        task->user_stack = page_pool_alloc();
+        if (task->user_stack == NULL) {
+            kprintf("Failed to allocate user stack: %s\n", app->name);
+            return false;
+        }
         task->entry = entry;
-        task->page_table_root = sv39_init_user(i, (uintptr_t)user_code[i], (uintptr_t)user_stacks[i]);
+        task->page_table_root = sv39_init_user(i, (uintptr_t)user_code[i], (uintptr_t)task->user_stack);
         task->context.ra = (uintptr_t)task_start;
         task->context.sp = (uintptr_t)(kernel_stacks[i] + TASK_KERNEL_STACK_SIZE);
         task->state = TASK_READY;
@@ -76,10 +83,20 @@ static bool task_init_all(void)
     return true;
 }
 
+static void task_release_stack(size_t slot)
+{
+    struct task *task = &tasks[slot];
+    if (task->user_stack != NULL) {
+        sv39_unmap_user(slot);
+        page_pool_free(task->user_stack);
+        task->user_stack = NULL;
+    }
+}
+
 void task_manager_run(uintptr_t kernel_root)
 {
     if (!task_init_all()) {
-        return;
+        goto release_stacks;
     }
 
     size_t remaining = USER_TASK_COUNT;
@@ -93,26 +110,33 @@ void task_manager_run(uintptr_t kernel_root)
         long timer_status = timer_start_slice();
         if (timer_status != 0) {
             kprintf("Failed to arm user time slice: %ld\n", timer_status);
-            return;
+            break;
         }
-        if (sv39_enable(task->page_table_root) == 0) {
-            timer_stop_slice();
-            kprintf("Failed to activate user page table: %s\n", app->name);
-            return;
+        const bool active = sv39_enable(task->page_table_root) != 0;
+        if (active) {
+            task->state = TASK_RUNNING;
+            running_task = task;
+            task_switch(&manager_context, &task->context);
         }
-
-        task->state = TASK_RUNNING;
-        running_task = task;
-        task_switch(&manager_context, &task->context);
         timer_stop_slice();
         running_task = NULL;
         if (sv39_enable(kernel_root) == 0) {
             kprintf("Failed to restore kernel page table\n");
             return;
         }
+        if (!active) {
+            kprintf("Failed to activate user page table: %s\n", app->name);
+            break;
+        }
         if (task->state == TASK_EXITED) {
+            task_release_stack(i);
             --remaining;
             kprintf("U-mode %s exited with status %ld\n", app->name, task->exit_status);
         }
+    }
+
+release_stacks:
+    for (size_t i = 0; i < USER_TASK_COUNT; ++i) {
+        task_release_stack(i);
     }
 }

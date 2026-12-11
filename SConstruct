@@ -66,6 +66,7 @@ objects = [
     env.Object("build/trap.o", f"{riscv_dir}/trap.c"),
     env.Object("build/trap_entry.o", f"{riscv_dir}/trap.S"),
     env.Object("build/kernel.o", "src/kernel.c"),
+    env.Object("build/page_pool.o", "src/page_pool.c"),
     env.Object("build/user_apps.o", "src/user_apps.c"),
     env.Object("build/task.o", "src/task.c"),
     env.Object("build/task_switch.o", f"{riscv_dir}/task_switch.S"),

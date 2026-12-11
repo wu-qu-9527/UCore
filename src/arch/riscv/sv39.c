@@ -89,6 +89,11 @@ uintptr_t sv39_init_user(size_t slot, uintptr_t code_address, uintptr_t stack_ad
     return (uintptr_t)user_level2[slot];
 }
 
+void sv39_unmap_user(size_t slot)
+{
+    user_level2[slot][vpn_index(USER_CODE_BASE, 2)] = 0;
+}
+
 uint64_t sv39_enable(uintptr_t root_address)
 {
     const uint64_t satp = ((uint64_t)SATP_MODE_SV39 << SATP_MODE_SHIFT) |
