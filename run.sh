@@ -15,4 +15,4 @@ if ! command -v -- "$qemu" >/dev/null; then
     exit 127
 fi
 
-exec "$qemu" -machine virt -bios "$UCORE_BIOS" -smp 1 -nographic -kernel build/kernel.elf "$@"
+exec "$qemu" -machine virt -bios "$UCORE_BIOS" -smp 2 -nographic -kernel build/kernel.elf "$@"

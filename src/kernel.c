@@ -33,10 +33,20 @@ static void print_privilege_mode(enum riscv_privilege_mode mode)
     kprintf("Privilege mode: %s\n", name);
 }
 
-static void print_ram_region(uint64_t base, uint64_t size)
+static bool print_ram_region(uint64_t base, uint64_t size, void *context)
 {
+    (void)context;
     unsigned long end = base + size;
     kprintf("RAM region base=0x%lx end=0x%lx size=0x%lx\n", (unsigned long)base, (unsigned long)end, (unsigned long)size);
+    return true;
+}
+
+static bool ignore_reservation(uint64_t base, uint64_t size, void *context)
+{
+    (void)base;
+    (void)size;
+    (void)context;
+    return true;
 }
 
 void kernel_main(unsigned long hart_id, const void *dtb)
@@ -46,7 +56,7 @@ void kernel_main(unsigned long hart_id, const void *dtb)
     print_privilege_mode(RISCV_PRIVILEGE_S);
 
     uint64_t ram_bytes;
-    if (fdt_scan_memory(dtb, print_ram_region, &ram_bytes)) {
+    if (fdt_scan_memory(dtb, print_ram_region, ignore_reservation, NULL, &ram_bytes)) {
         kprintf("RAM total %lu MiB (%lu bytes)\n",
                 (unsigned long)(ram_bytes / (1024 * 1024)), (unsigned long)ram_bytes);
     } else {

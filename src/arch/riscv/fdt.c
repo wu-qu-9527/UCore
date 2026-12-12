@@ -26,8 +26,8 @@ static uint64_t read_cells(const fdt32_t *cells, uint32_t count)
     return value;
 }
 
-static bool visit_memory_ranges(const void *dtb, int node, uint32_t address_cells,
-                                uint32_t size_cells, fdt_memory_visitor visit, uint64_t *total)
+static bool visit_ranges(const void *dtb, int node, uint32_t address_cells, uint32_t size_cells,
+                         fdt_memory_visitor visit, void *context, uint64_t *total)
 {
     if (address_cells == 0 || address_cells > 2 || size_cells == 0 || size_cells > 2) {
         return false;
@@ -46,13 +46,36 @@ static bool visit_memory_ranges(const void *dtb, int node, uint32_t address_cell
         if (size == 0) {
             continue;
         }
-        if (size > UINT64_MAX - base || size > UINT64_MAX - *total) {
+        if (size > UINT64_MAX - base || size > UINT64_MAX - *total ||
+            !visit(base, size, context)) {
             return false;
         }
         *total += size;
-        visit(base, size);
     }
     return true;
+}
+
+static bool visit_reservation_map(const void *dtb, fdt_memory_visitor reserve, void *context)
+{
+    uint32_t start = fdt_off_mem_rsvmap(dtb);
+    uint32_t end = fdt_off_dt_struct(dtb);
+    if (start >= end) {
+        return false;
+    }
+    int entries = (end - start) / sizeof(struct fdt_reserve_entry);
+    for (int i = 0; i < entries; ++i) {
+        uint64_t base, size;
+        if (fdt_get_mem_rsv(dtb, i, &base, &size) != 0) {
+            return false;
+        }
+        if (base == 0 && size == 0) {
+            return true;
+        }
+        if (size > UINT64_MAX - base || (size != 0 && !reserve(base, size, context))) {
+            return false;
+        }
+    }
+    return false;
 }
 
 static uint32_t root_cells(const void *dtb, const char *name, uint32_t default_cells)
@@ -62,10 +85,48 @@ static uint32_t root_cells(const void *dtb, const char *name, uint32_t default_c
     return length == sizeof(*cells) ? fdt32_ld(cells) : default_cells;
 }
 
-bool fdt_scan_memory(const void *dtb, fdt_memory_visitor visit, uint64_t *total_size)
+static bool reserved_cells_match(const void *dtb, int node, const char *name, uint32_t expected)
 {
-    if (dtb == NULL || fdt_check_header(dtb) != 0 || fdt_version(dtb) < 17 ||
-        fdt_check_full(dtb, fdt_totalsize(dtb)) != 0) {
+    int length;
+    const fdt32_t *cells = fdt_getprop(dtb, node, name, &length);
+    return length == -FDT_ERR_NOTFOUND || (length == sizeof(*cells) && fdt32_ld(cells) == expected);
+}
+
+static bool visit_reserved_memory(const void *dtb, int node, uint32_t address_cells,
+                                  uint32_t size_cells, fdt_memory_visitor reserve, void *context)
+{
+    if (!node_enabled(dtb, node)) {
+        return true;
+    }
+    int ranges_length;
+    fdt_getprop(dtb, node, "ranges", &ranges_length);
+    bool compatible = (ranges_length == 0 || ranges_length == -FDT_ERR_NOTFOUND) &&
+                      reserved_cells_match(dtb, node, "#address-cells", address_cells) &&
+                      reserved_cells_match(dtb, node, "#size-cells", size_cells);
+    uint64_t total = 0;
+    int child;
+    fdt_for_each_subnode(child, dtb, node) {
+        if (node_enabled(dtb, child) &&
+            (!compatible || !visit_ranges(dtb, child, address_cells, size_cells, reserve, context, &total))) {
+            return false;
+        }
+    }
+    return child == -FDT_ERR_NOTFOUND;
+}
+
+bool fdt_scan_memory(const void *dtb, fdt_memory_visitor visit_ram,
+                     fdt_memory_visitor reserve, void *context, uint64_t *total_size)
+{
+    /* Version 17 added the structure block size used to check the block layout. */
+    if (dtb == NULL || fdt_check_header(dtb) != 0 || fdt_version(dtb) < 17) {
+        return false;
+    }
+    uint32_t blob_size = fdt_totalsize(dtb);
+    uint32_t structure_offset = fdt_off_dt_struct(dtb);
+    uint32_t strings_offset = fdt_off_dt_strings(dtb);
+    if (structure_offset > strings_offset || fdt_size_dt_struct(dtb) > strings_offset - structure_offset ||
+        fdt_check_full(dtb, blob_size) != 0 ||
+        !reserve((uintptr_t)dtb, blob_size, context) || !visit_reservation_map(dtb, reserve, context)) {
         return false;
     }
 
@@ -75,10 +136,17 @@ bool fdt_scan_memory(const void *dtb, fdt_memory_visitor visit, uint64_t *total_
     int node;
     fdt_for_each_subnode(node, dtb, 0) {
         int length;
-        const char *type = fdt_getprop(dtb, node, "device_type", &length);
-        if (string_is(type, length, "memory") && node_enabled(dtb, node) &&
-            !visit_memory_ranges(dtb, node, address_cells, size_cells, visit, &total)) {
-            return false;
+        const char *name = fdt_get_name(dtb, node, &length);
+        if (string_is(name, length + 1, "reserved-memory")) {
+            if (!visit_reserved_memory(dtb, node, address_cells, size_cells, reserve, context)) {
+                return false;
+            }
+        } else {
+            const char *type = fdt_getprop(dtb, node, "device_type", &length);
+            if (string_is(type, length, "memory") && node_enabled(dtb, node) &&
+                !visit_ranges(dtb, node, address_cells, size_cells, visit_ram, context, &total)) {
+                return false;
+            }
         }
     }
     if (node != -FDT_ERR_NOTFOUND || total == 0) {

@@ -24,7 +24,7 @@ libfdt_dir = "third_party/libfdt"
 linker_script = f"{riscv_dir}/kernel.ld"
 
 env = Environment(
-    tools=["cc", "as", "gnulink"],
+    tools=["cc", "as", "gnulink", "compilation_db"],
     ENV=os.environ.copy(),
     CC=[compiler],
     CCFLAGS=compile_flags,
@@ -82,4 +82,4 @@ objects = [
 ]
 kernel = env.Program("build/kernel.elf", objects)
 env.Depends(kernel, linker_script)
-Default(kernel)
+Default(kernel, env.CompilationDatabase("build/compile_commands.json"))

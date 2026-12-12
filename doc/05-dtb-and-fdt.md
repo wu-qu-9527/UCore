@@ -18,7 +18,7 @@ DTB 的头部包含魔数 `0xd00dfeed`、总长度和各数据块的偏移。后
 
 ## UCore 怎样用它读取 RAM
 
-启动时，`fdt_scan_memory()` 用内置的 `libfdt` 校验 DTB、遍历节点并读取 RAM 的 `reg` 属性。 [libfdt 来源](../third_party/libfdt/README.md)
+启动时，`fdt_scan_memory()` 用内置的 `libfdt` 校验 DTB、通过独立的回调报告 RAM 和保留区。保留区包括 DTB 本身、内存保留表中的区间和 `/reserved-memory` 下由 `reg` 指定的静态区间。当前内核只打印并汇总 RAM，忽略保留区回调。 [libfdt 来源](../third_party/libfdt/README.md)
 
 当前 QEMU 默认配置的设备树中，RAM 节点的一部分如下。
 
