@@ -137,11 +137,17 @@ bool fdt_scan_memory(const void *dtb, fdt_memory_visitor visit_ram,
     fdt_for_each_subnode(node, dtb, 0) {
         int length;
         const char *name = fdt_get_name(dtb, node, &length);
+        /* fdt_get_name 返回的长度不含末尾的 '\0'，string_is 比较时需要计入它。 */
         if (string_is(name, length + 1, "reserved-memory")) {
+            /* 遍历 /reserved-memory 下已启用的子节点，将 reg 指定的静态保留区交给 reserve。 */
             if (!visit_reserved_memory(dtb, node, address_cells, size_cells, reserve, context)) {
                 return false;
             }
         } else {
+            /*
+             * 其余节点中只处理已启用且 device_type 为 "memory" 的节点。
+             * 将其 reg 中的各段 RAM 交给 visit_ram，并累加到 total，此时尚未扣除保留区。
+             */
             const char *type = fdt_getprop(dtb, node, "device_type", &length);
             if (string_is(type, length, "memory") && node_enabled(dtb, node) &&
                 !visit_ranges(dtb, node, address_cells, size_cells, visit_ram, context, &total)) {
