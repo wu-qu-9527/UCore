@@ -2,6 +2,7 @@
 #include "arch/riscv/sbi.h"
 #include "arch/riscv/sv39.h"
 #include "arch/riscv/trap.h"
+#include "boot_memory.h"
 #include "kprintf.h"
 #include "task.h"
 
@@ -33,34 +34,20 @@ static void print_privilege_mode(enum riscv_privilege_mode mode)
     kprintf("Privilege mode: %s\n", name);
 }
 
-static bool print_ram_region(uint64_t base, uint64_t size, void *context)
-{
-    (void)context;
-    unsigned long end = base + size;
-    kprintf("RAM region base=0x%lx end=0x%lx size=0x%lx\n", (unsigned long)base, (unsigned long)end, (unsigned long)size);
-    return true;
-}
-
-static bool ignore_reservation(uint64_t base, uint64_t size, void *context)
-{
-    (void)base;
-    (void)size;
-    (void)context;
-    return true;
-}
-
 void kernel_main(unsigned long hart_id, const void *dtb)
 {
     (void)hart_id;
     /* OpenSBI hands control to this kernel in S-mode. */
     print_privilege_mode(RISCV_PRIVILEGE_S);
 
-    uint64_t ram_bytes;
-    if (fdt_scan_memory(dtb, print_ram_region, ignore_reservation, NULL, &ram_bytes)) {
-        kprintf("RAM total %lu MiB (%lu bytes)\n",
-                (unsigned long)(ram_bytes / (1024 * 1024)), (unsigned long)ram_bytes);
-    } else {
-        kprintf("Failed to discover RAM from the device tree\n");
+    /* 启动栈只有 4 KiB，将原始和可用内存表放在 .bss 中。 */
+    static struct fdt_memory memory;
+    static struct memory_map usable;
+    if (!fdt_parse_memory(dtb, &memory) ||
+        !boot_memory_build(&memory.ram, &memory.reserved, &usable)) {
+        kprintf("Failed to discover usable RAM from the device tree\n");
+        sbi_shutdown();
+        return;
     }
 
     trap_init();

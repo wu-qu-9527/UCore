@@ -10,15 +10,31 @@
 | **FDT**（Flattened Devicetree） | 把树压平成一段连续字节的二进制格式，用标记和偏移表示节点和属性。 |
 | **DTB**（Devicetree Blob） | 按 FDT 格式编码好的那份二进制数据，可以保存成 `.dtb` 文件，也可以直接放在内存里。 |
 
-可以把 FDT 理解为**格式**，DTB 理解为**按这个格式编码的设备树**。源码里的 `fdt_scan_memory()` 收到的就是一个指向内存中 DTB 的指针。 [DTB 格式规范](https://devicetree-specification.readthedocs.io/en/stable/flattened-format.html) · [UCore 的 FDT 解析代码](../src/arch/riscv/fdt.c)
+可以把 FDT 理解为**格式**，DTB 理解为**按这个格式编码的设备树**。源码里的 `fdt_parse_memory()` 收到的就是一个指向内存中 DTB 的指针。 [DTB 格式规范](https://devicetree-specification.readthedocs.io/en/stable/flattened-format.html) · [UCore 的 FDT 解析代码](../src/arch/riscv/fdt.c)
 
 ## 二进制结构
 
-DTB 的头部包含魔数 `0xd00dfeed`、总长度和各数据块的偏移。后面的**内存保留块**列出保留范围，**结构块**按顺序存放节点、属性和值，**字符串块**集中保存属性名。头部字段、结构标记和 `reg` 的 32 位单元都按大端序编码。 [DTB 头部与数据块](https://devicetree-specification.readthedocs.io/en/stable/flattened-format.html#header)
+从 `a1` 指向的地址开始，DTB 依次包含以下四部分。头部记录的偏移量都以 DTB 起始地址为基准，单位为字节。头部字段、保留表条目、结构标记和 `reg` 中的整数都采用大端序。[FDT 格式定义](../third_party/libfdt/fdt.h)
+
+| 部分 | 内容 |
+| --- | --- |
+| 头部 | 魔数 `0xd00dfeed`、总长度、版本号和各块的偏移量等。 |
+| 内存保留块 | 每个条目由一个 64 位物理地址和一个 64 位长度组成，以 `(0, 0)` 结束。 |
+| 结构块 | `FDT_BEGIN_NODE` 后跟节点名，`FDT_END_NODE` 结束当前节点。两者可以嵌套，`FDT_END` 标记整棵树结束。 |
+| 字符串块 | 集中存放以空字符结尾的属性名，供不同节点复用。 |
+
+例如，结构块中的一条属性记录由 `FDT_PROP`、值的字节数 `len`、名称偏移 `nameoff` 和属性值组成。解析器从**字符串块起点**加上 `nameoff` 找到属性名（如 `reg`），再从**结构块**读取对应的 `len` 字节。属性值的含义由属性名和所在节点决定。
 
 ## UCore 怎样用它读取 RAM
 
-启动时，`fdt_scan_memory()` 用内置的 `libfdt` 校验 DTB、通过独立的回调报告 RAM 和保留区。保留区包括 DTB 本身、内存保留表中的区间和 `/reserved-memory` 下由 `reg` 指定的静态区间。当前内核只打印并汇总 RAM，忽略保留区回调。 [libfdt 来源](../third_party/libfdt/README.md)
+启动时，[`fdt_parse_memory()`](../src/arch/riscv/fdt.c) 借助内置的 [libfdt](../third_party/libfdt/README.md) 解析 DTB，生成两张区间表。
+
+1. **校验格式。** 检查头部、数据块边界和树的完整性。UCore 要求 FDT 版本至少为 17，根节点的地址和长度各占 1 或 2 个 32 位单元（cell）。
+2. **记录保留区。** 将 DTB 自身和内存保留块中的区间写入 `reserved`，避免后续分配物理页时覆盖这些数据。
+3. **读取 RAM。** 遍历根节点下已启用且 `device_type = "memory"` 的子节点。`parse_reg()` 按根节点指定的单元数拆分 `reg`，用 `read_cells()` 将大端单元组合成地址和长度，把每段 RAM 以 `[起始地址, 起始地址 + 长度)` 写入 `ram`。
+4. **补充静态保留区。** 如果存在已启用的 `/reserved-memory`，再将其已启用子节点的 `reg` 区间写入 `reserved`。这些节点和内存保留块是两个独立的保留区来源。
+
+两张表各能容纳 64 个非空区间。[`boot_memory_build()`](../src/boot_memory.c) 合并 RAM 区间，扣除 OpenSBI、内核和 `reserved` 中的范围，将剩余的完整物理页区间写入 `usable`。
 
 当前 QEMU 默认配置的设备树中，RAM 节点的一部分如下。
 
@@ -29,7 +45,7 @@ memory@80000000 {
 };
 ```
 
-根节点的 `#address-cells` 和 `#size-cells` 都是 `2`，所以 `reg` 中前两个 32 位单元组成起始地址，后两个组成长度。UCore 由此读出 RAM 从 `0x80000000` 开始，大小为 `0x08000000`，即 **128 MiB**。`reg` 可以有多组地址和长度，内核逐段打印并汇总。 [内存节点规范](https://devicetree-specification.readthedocs.io/en/latest/chapter3-devicenodes.html#memory-node) · [内核启动日志实现](../src/kernel.c)
+根节点的 `#address-cells` 和 `#size-cells` 都是 `2`，所以每组 `reg` 占 16 字节。前两个单元组成起始地址 `0x80000000`，后两个组成长度 `0x08000000`，即 **128 MiB**。写入 `ram` 的区间为 `[0x80000000, 0x88000000)`。`reg` 可以有多组地址和长度，内核逐段打印并汇总。 [内存节点规范](https://devicetree-specification.readthedocs.io/en/latest/chapter3-devicenodes.html#memory-node) · [启动内存解析与日志](../src/boot_memory.c)
 
 ## 在本机查看
 

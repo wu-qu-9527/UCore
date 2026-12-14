@@ -13,6 +13,7 @@ SECTIONS
 {
     /* `.` 是当前位置。QEMU virt 的 RAM 从 0x80000000 开始。
        OpenSBI 加载在 RAM 起始处，这里隔开 2 MiB 放置内核。 */
+    __boot_reserved_start = 0x80000000;
     . = 0x80200000;
     __kernel_start = .;
 
