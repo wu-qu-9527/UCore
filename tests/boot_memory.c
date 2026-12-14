@@ -35,5 +35,14 @@ int main(void)
     assert(usable.count == 2);
     assert(usable.ranges[0].start == base + PAGE && usable.ranges[0].end == base + 3 * PAGE);
     assert(usable.ranges[1].start == base + 5 * PAGE && usable.ranges[1].end == base + 7 * PAGE);
+
+    /* 零地址页和启动保留区不能交给页池。 */
+    physical = (struct memory_map){.ranges = {{0, 3 * PAGE}}, .count = 1};
+    reserved.count = 0;
+    assert(boot_memory_build(&physical, &reserved, &usable));
+    assert(usable.count == 1);
+    assert(usable.ranges[0].start == 2 * PAGE && usable.ranges[0].end == 3 * PAGE);
+    physical.ranges[0].end = 2 * PAGE;
+    assert(!boot_memory_build(&physical, &reserved, &usable));
     return 0;
 }

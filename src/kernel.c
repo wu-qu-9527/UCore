@@ -4,6 +4,7 @@
 #include "arch/riscv/trap.h"
 #include "boot_memory.h"
 #include "kprintf.h"
+#include "page_pool.h"
 #include "task.h"
 
 enum riscv_privilege_mode {
@@ -49,6 +50,14 @@ void kernel_main(unsigned long hart_id, const void *dtb)
         sbi_shutdown();
         return;
     }
+
+    /* boot_memory_build 成功后，usable 非空，区间有序、互不重叠且页对齐，已排除零地址页。 */
+    if (!page_pool_init(&usable)) {
+        kprintf("Failed to initialize the physical page pool\n");
+        sbi_shutdown();
+        return;
+    }
+    kprintf("Physical page pool initialized pages=%lu\n", (unsigned long)page_pool_available());
 
     trap_init();
     uintptr_t root_address = sv39_init();

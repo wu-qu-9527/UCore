@@ -59,6 +59,10 @@ if region not in lines or total not in lines:
     fail(f"expected the kernel to report {memory_mib} MiB from the device tree.", result)
 
 output = "\n".join(lines)
+pool_log = re.search(r"^Physical page pool initialized pages=([1-9][0-9]*)$", output, re.MULTILINE)
+if pool_log is None or int(pool_log[1]) * 4096 >= memory_bytes:
+    fail("expected a physical page pool that excludes reserved RAM.", result)
+
 root_log = re.search(r"^Sv39 initialized root=0x([0-9a-f]+)$", output, re.MULTILINE)
 if root_log is None:
     fail("expected an initialized Sv39 root page table.", result)

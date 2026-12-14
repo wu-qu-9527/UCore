@@ -47,6 +47,11 @@ try {
         throw "Boot test failed: expected the kernel to report $MemoryMiB MiB from the device tree.`n$guestOutput"
     }
 
+    $poolLog = [regex]::Match($guestOutput, '(?m)^Physical page pool initialized pages=([1-9][0-9]*)\r?$')
+    if (-not $poolLog.Success -or [Convert]::ToUInt64($poolLog.Groups[1].Value) * 4KB -ge $memoryBytes) {
+        throw "Boot test failed: expected a physical page pool that excludes reserved RAM.`n$guestOutput"
+    }
+
     $pageTableLog = [regex]::Match($guestOutput, '(?m)^Sv39 initialized root=0x([0-9a-f]+)\r?$')
     if (-not $pageTableLog.Success) {
         throw "Boot test failed: expected an initialized Sv39 root page table.`n$guestOutput"
