@@ -74,12 +74,15 @@ satp = (8 << 60) | (root_address >> 12)
 enabled = f"Sv39 enabled satp=0x{satp:x}"
 if enabled not in lines:
     fail("expected Sv39 to be active before entering U-mode.", result)
-expected_loads = ["Loaded user ELF: print_a", "Loaded user ELF: print_b"]
 load_start = lines.index(enabled) + 1
-app_start = load_start + len(expected_loads)
-app_lines = lines[app_start:]
-if lines[load_start:app_start] != expected_loads or any("Loaded user ELF:" in line for line in app_lines):
-    fail("expected each user ELF to load once before scheduling.", result)
+apps = ("print_a", "print_b")
+for index, name in enumerate(apps, start=load_start):
+    pattern = rf"Loaded user ELF: {name} entry=0x[0-9a-f]+ vaddr=0x10000 filesz=[1-9][0-9]*B memsz=[1-9][0-9]*B"
+    if index >= len(lines) or not re.fullmatch(pattern, lines[index]):
+        fail(f"expected ELF entry and segment details for {name} before scheduling.", result)
+app_lines = lines[load_start + len(apps):]
+if any("Loaded user ELF:" in line for line in app_lines):
+    fail("expected each user ELF to load only once.", result)
 # App characters can share a line with the kernel's exit message.
 entries = [re.fullmatch(r"([AB]*)(.*)", line).groups() for line in app_lines]
 letters = "".join(prefix for prefix, _ in entries)

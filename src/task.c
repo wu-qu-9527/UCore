@@ -1,4 +1,5 @@
 #include "address_space.h"
+#include "arch/riscv/fence.h"
 #include "arch/riscv/sv39.h"
 #include "arch/riscv/task_context.h"
 #include "arch/riscv/timer.h"
@@ -31,7 +32,6 @@ struct task {
 
 static struct task tasks[USER_TASK_COUNT];
 static _Alignas(16) unsigned char kernel_stacks[USER_TASK_COUNT][TASK_KERNEL_STACK_SIZE];
-static _Alignas(SV39_PAGE_SIZE) unsigned char user_code[USER_TASK_COUNT][USER_CODE_SIZE];
 static struct task_context manager_context;
 static struct task *running_task;
 
@@ -61,16 +61,20 @@ static bool task_init_all(void)
         const struct user_app *app = &user_apps[i];
         struct task *task = &tasks[i];
 
-        uintptr_t entry = user_app_load(app, user_code[i]);
-        if (entry == 0) {
-            kprintf("Failed to load user ELF: %s\n", app->name);
+        struct user_image image;
+        if (!user_app_parse(app, &image)) {
+            kprintf("Failed to parse user ELF: %s\n", app->name);
             return false;
         }
-        if (!address_space_init(&task->space, i, (uintptr_t)user_code[i])) {
+        if (!address_space_init(&task->space, i, &image)) {
             kprintf("Failed to initialize user address space: %s\n", app->name);
             return false;
         }
-        task->entry = entry;
+        riscv_fence_i();
+        kprintf("Loaded user ELF: %s entry=0x%lx vaddr=0x%lx filesz=%luB memsz=%luB\n",
+                app->name, (unsigned long)image.entry, (unsigned long)image.vaddr,
+                (unsigned long)image.filesz, (unsigned long)image.memsz);
+        task->entry = image.entry;
         task->context.ra = (uintptr_t)task_start;
         task->context.sp = (uintptr_t)(kernel_stacks[i] + TASK_KERNEL_STACK_SIZE);
         task->state = TASK_READY;

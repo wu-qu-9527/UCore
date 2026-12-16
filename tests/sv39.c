@@ -155,26 +155,39 @@ static void test_boot_mappings(void)
     assert(!sv39_map(root, pool + PAGE, 0, RW));
 }
 
+static const unsigned char code_bytes[PAGE + 1] = {0x13, [PAGE] = 0xab};
+static const struct user_image image = {
+    .entry = USER_CODE_BASE,
+    .vaddr = USER_CODE_BASE,
+    .data = code_bytes,
+    .filesz = sizeof(code_bytes),
+    .memsz = 2 * PAGE,
+};
+
 static void test_address_spaces(uintptr_t data)
 {
     struct address_space space = {0};
     struct address_space other = {0};
     size_t before = page_pool_available();
-    assert(!address_space_init(&space, 0, 0x40200001));
+    struct user_image invalid = image;
+    invalid.vaddr++;
+    assert(!address_space_init(&space, 0, &invalid));
     assert(space.root == 0 && page_pool_available() == before);
-    assert(address_space_init(&space, 0, 0x40200000));
+    assert(address_space_init(&space, 0, &image));
     uintptr_t user = space.root;
     uintptr_t stack = space.stack_page;
     assert(user != 0 && stack != 0);
+    const unsigned char *code = (const unsigned char *)((entry_at(user, USER_CODE_BASE, 0) >> 10) << 12);
+    assert(code[0] == 0x13 && code[PAGE] == 0xab && code[PAGE + 1] == 0);
     assert((entry_at(user, USER_CODE_BASE, 0) & 31) == (RX | PTE_USER | 1));
     assert((entry_at(user, USER_STACK_BASE, 0) & 31) == (RW | PTE_USER | 1));
     assert(((entry_at(user, USER_STACK_BASE, 0) >> 10) << 12) == stack);
 
     /* 重复初始化和占用同一个槽都不能破坏已运行的任务。 */
-    assert(!address_space_init(&space, 1, 0x40200000));
-    assert(!address_space_init(&other, 0, 0x40200000));
+    assert(!address_space_init(&space, 1, &image));
+    assert(!address_space_init(&other, 0, &image));
     address_space_destroy(&other);
-    assert(address_space_init(&other, 1, 0x40200000));
+    assert(address_space_init(&other, 1, &image));
     assert(other.root != user && other.stack_page != stack);
     assert(!sv39_unmap(user, 0x40200000));
     assert(!sv39_map(user, 0x40203000, stack, RW | PTE_USER));
@@ -186,8 +199,12 @@ static void test_address_spaces(uintptr_t data)
     assert(space.root == 0 && space.stack_page == 0);
     assert(entry_at(user, USER_STACK_BASE, 2) == 0);
     assert(!sv39_map(user, 0, stack, RW | PTE_USER));
-    assert(address_space_init(&space, 0, 0x40200000));
+    /* 同一槽装入更短的程序时，上一份代码不能残留在可读的窗口中。 */
+    struct user_image shorter = image;
+    shorter.filesz = shorter.memsz = 4;
+    assert(address_space_init(&space, 0, &shorter));
     assert(space.root == user);
+    assert(code[0] == 0x13 && code[PAGE] == 0);
     assert(entry_at(user, MEGA, 1) == 0 && entry_at(user, 0, 0) == 0);
     address_space_destroy(&space);
     address_space_destroy(&space);
@@ -209,13 +226,13 @@ static void test_address_space_exhaustion(void)
         assert(held[i] != 0);
     }
     struct address_space space = {0};
-    assert(!address_space_init(&space, 0, 0x40200000));
+    assert(!address_space_init(&space, 0, &image));
     assert(space.root == 0 && page_pool_available() == 0);
     assert(page_free(held[0]));
-    assert(!address_space_init(&space, 0, 0x40200000));
+    assert(!address_space_init(&space, 0, &image));
     assert(space.root == 0 && page_pool_available() == 1);
     assert(page_free(held[1]));
-    assert(address_space_init(&space, 0, 0x40200000));
+    assert(address_space_init(&space, 0, &image));
     assert(page_pool_available() == 0);
     address_space_destroy(&space);
     assert(page_pool_available() == 2);

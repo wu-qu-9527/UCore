@@ -1,5 +1,6 @@
 #include "address_space.h"
 #include "arch/riscv/sv39.h"
+#include "memory.h"
 #include "page_pool.h"
 #include "user_layout.h"
 
@@ -8,9 +9,13 @@ _Static_assert(USER_CODE_BASE % SV39_PAGE_SIZE == 0 && USER_CODE_SIZE % SV39_PAG
                USER_STACK_BASE % SV39_PAGE_SIZE == 0, "User mappings must be page aligned");
 _Static_assert(USER_CODE_BASE + USER_CODE_SIZE <= USER_STACK_BASE, "User code overlaps stack");
 
-bool address_space_init(struct address_space *space, size_t slot, uintptr_t code)
+/* 暂时为每个槽保留完整的代码窗口。 */
+static _Alignas(SV39_PAGE_SIZE) unsigned char user_code[USER_TASK_COUNT][USER_CODE_SIZE];
+
+bool address_space_init(struct address_space *space, size_t slot, const struct user_image *image)
 {
-    if (space->root != 0) {
+    if (space->root != 0 || image->vaddr != USER_CODE_BASE ||
+        image->filesz > image->memsz || image->memsz > USER_CODE_SIZE) {
         return false;
     }
 
@@ -22,8 +27,8 @@ bool address_space_init(struct address_space *space, size_t slot, uintptr_t code
     space->root = root;
     space->slot = slot;
 
-    /* 静态代码区只建立映射。用户栈由页池分配，初始内容为零。 */
-    if (!sv39_map_range(root, USER_CODE_BASE, code, USER_CODE_SIZE,
+    unsigned char *code = user_code[slot];
+    if (!sv39_map_range(root, image->vaddr, (uintptr_t)code, USER_CODE_SIZE,
                         PTE_USER | PTE_READ | PTE_EXECUTE)) {
         goto fail;
     }
@@ -32,6 +37,9 @@ bool address_space_init(struct address_space *space, size_t slot, uintptr_t code
         !sv39_map(root, USER_STACK_BASE, space->stack_page, PTE_USER | PTE_READ | PTE_WRITE)) {
         goto fail;
     }
+    /* 整个窗口对用户可读，复用任务槽时也要清除段末尾以外的旧内容。 */
+    memcpy(code, image->data, image->filesz);
+    memset(code + image->filesz, 0, USER_CODE_SIZE - image->filesz);
     return true;
 
 fail:

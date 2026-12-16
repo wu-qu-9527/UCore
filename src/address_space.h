@@ -1,6 +1,7 @@
 #ifndef UCORE_ADDRESS_SPACE_H
 #define UCORE_ADDRESS_SPACE_H
 
+#include "user_apps.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -13,10 +14,10 @@ struct address_space {
 };
 
 /*
- * 首次使用前将 space 清零。code 是已装载的静态代码区物理地址，由调用方持有。
+ * 首次使用前将 space 清零。image 由 user_app_parse 校验并提供。
  * 成功后地址空间持有该槽的私有页表和一页用户栈。失败时仅回收本次申请的资源。
  */
-bool address_space_init(struct address_space *space, size_t slot, uintptr_t code);
+bool address_space_init(struct address_space *space, size_t slot, const struct user_image *image);
 
 /* 须先切离该地址空间。对空地址空间可重复调用。 */
 void address_space_destroy(struct address_space *space);

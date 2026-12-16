@@ -29,7 +29,7 @@ OpenSBI 将 `mstatus.MPP` 设为 S 态，将 `mepc` 设为内核入口 `_start` 
 
 SCons 将 `usr/` 中的两个 App 分别链接为 `build/usr/print_a.elf` 和 `build/usr/print_b.elf`，入口均为各自的 `user_main`。内核镜像内嵌这两份 ELF，每个 ELF 含一个只读可执行的 `PT_LOAD` 段。App 的局部可写数据使用用户栈。 [App 链接脚本](../../usr/app.ld) · [ELF 装载代码](../../src/user_apps.c)
 
-启用 Sv39 后，任务管理器校验每个 ELF 并装入 `PT_LOAD` 段，装载器用 `fence.i` 同步指令读取。任务管理器调用 [`address_space_init()`](../../src/address_space.c)，为每个任务建立独立页表、映射静态代码区并分配一页清零的用户栈。首次分派时，内核激活任务的页表，将 ELF 头中的 `e_entry` 和当前 App 的栈顶传给 `user_run()`。汇编入口依次做以下准备。
+启用 Sv39 后，任务管理器先调用 [`user_app_parse()`](../../src/user_apps.c) 校验 ELF，再将解析结果交给 [`address_space_init()`](../../src/address_space.c) 建立独立页表、分配一页用户栈并装入代码。装载完成后，任务管理器执行 `fence.i` 同步指令读取。首次分派时，内核激活任务的页表，将 ELF 头中的 `e_entry` 和当前 App 的栈顶传给 `user_run()`。汇编入口依次做以下准备。
 
 1. 在内核栈上保存调用现场，包括返回地址 `ra`、调用时的栈指针和原来的 `sstatus`。用户程序退出时使用这份现场回到 `task_start()`。
 2. 清除 `sstatus.SPP`，将 `sepc` 指向调用者传入的 App 入口。`sret` 用 `SPP` 决定返回的特权级，用 `sepc` 决定下一条指令的地址。这里设置的目标是 U 态入口。代码同时清除 `SPIE`、`SIE` 和 `SUM`，其中 `SUM=0` 使 S 态对用户页的读写受到限制。

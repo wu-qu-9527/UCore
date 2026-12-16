@@ -1,4 +1,3 @@
-#include "kprintf.h"
 #include "memory.h"
 #include "user_apps.h"
 #include "user_layout.h"
@@ -60,16 +59,21 @@ const struct user_app user_apps[] = {
 _Static_assert(sizeof(user_apps) / sizeof(user_apps[0]) == USER_TASK_COUNT,
                "Each user app must have its own task slot");
 
-static uintptr_t load_user_elf(const unsigned char *image, size_t size, unsigned char *code)
+bool user_app_parse(const struct user_app *app, struct user_image *image)
 {
+    const unsigned char *elf = app->start;
+    if ((uintptr_t)app->end < (uintptr_t)elf) {
+        return false;
+    }
+    size_t size = (uintptr_t)app->end - (uintptr_t)elf;
     static const unsigned char elf_magic[] = {0x7f, 'E', 'L', 'F'};
     struct elf_header header;
     struct elf_program_header segment;
 
     if (size < sizeof(header)) {
-        return 0;
+        return false;
     }
-    memcpy(&header, image, sizeof(header));
+    memcpy(&header, elf, sizeof(header));
     if (memcmp(header.ident, elf_magic, sizeof(elf_magic)) != 0 ||
         header.ident[4] != ELF_CLASS_64 || header.ident[5] != ELF_DATA_LITTLE_ENDIAN ||
         header.ident[6] != ELF_VERSION_CURRENT || header.version != ELF_VERSION_CURRENT ||
@@ -77,17 +81,17 @@ static uintptr_t load_user_elf(const unsigned char *image, size_t size, unsigned
         header.ehsize != sizeof(header) || header.phentsize != sizeof(segment) ||
         header.phoff < sizeof(header) || header.phoff > size ||
         header.phnum > (size - header.phoff) / sizeof(segment)) {
-        return 0;
+        return false;
     }
 
     struct elf_program_header load = {0};
     for (size_t i = 0; i < header.phnum; ++i) {
-        memcpy(&segment, image + header.phoff + i * sizeof(segment), sizeof(segment));
+        memcpy(&segment, elf + header.phoff + i * sizeof(segment), sizeof(segment));
         if (segment.type == ELF_SEGMENT_RISCV_ATTRIBUTES) {
             continue;
         }
         if (segment.type != ELF_SEGMENT_LOAD || load.type != 0) {
-            return 0;
+            return false;
         }
         load = segment;
     }
@@ -98,22 +102,16 @@ static uintptr_t load_user_elf(const unsigned char *image, size_t size, unsigned
         load.filesz > size - load.offset ||
         header.entry < load.vaddr || header.entry - load.vaddr >= load.filesz ||
         (header.entry & 1) != 0) {
-        return 0;
+        return false;
     }
 
-    memcpy(code, image + load.offset, load.filesz);
-    memset(code + load.filesz, 0, USER_CODE_SIZE - load.filesz);
-    /* Make the loaded instructions visible to later instruction fetches on this hart. */
-    asm volatile("fence.i" ::: "memory");
-    return header.entry;
-}
-
-uintptr_t user_app_load(const struct user_app *app, unsigned char *code)
-{
-    size_t size = (uintptr_t)app->end - (uintptr_t)app->start;
-    uintptr_t entry = load_user_elf(app->start, size, code);
-    if (entry != 0) {
-        kprintf("Loaded user ELF: %s\n", app->name);
-    }
-    return entry;
+    /* 所有偏移和长度都通过检查后，才向调用方提供指向段内容的指针。 */
+    *image = (struct user_image){
+        .entry = header.entry,
+        .vaddr = load.vaddr,
+        .data = elf + load.offset,
+        .filesz = load.filesz,
+        .memsz = load.memsz,
+    };
+    return true;
 }
