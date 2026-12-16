@@ -1,6 +1,6 @@
 # C++ 内联汇编与 UCore 的 RV64 用法
 
-内联汇编把汇编指令嵌入 C 或 C++ 函数。UCore 用它访问 RISC-V 控制和状态寄存器（CSR）、调用 OpenSBI、等待中断和同步页表切换。内核目前由 GCC 编译 C 源文件，下面介绍的 GNU 扩展汇编语法同样适用于 GCC 编译的 C++。C++ 标准把 `asm` 的支持和含义交给具体实现。UCore 的独立启动汇编则写在 `boot.S` 中。 [C++ 工作草案 `asm` 声明](https://eel.is/c++draft/dcl.asm) · [GCC 扩展汇编](https://gcc.gnu.org/onlinedocs/gcc/Extended-Asm.html) · [UCore 构建配置](../SConstruct) · [启动汇编](../src/arch/riscv/boot.S)
+内联汇编把汇编指令嵌入 C 或 C++ 函数。UCore 用它访问 RISC-V 控制和状态寄存器（CSR）、调用 OpenSBI、等待中断和同步页表切换。内核目前由 GCC 编译 C 源文件，下面介绍的 GNU 扩展汇编语法同样适用于 GCC 编译的 C++。C++ 标准把 `asm` 的支持和含义交给具体实现。UCore 的独立启动汇编则写在 `boot.S` 中。 [C++ 工作草案 `asm` 声明](https://eel.is/c++draft/dcl.asm) · [GCC 扩展汇编](https://gcc.gnu.org/onlinedocs/gcc/Extended-Asm.html) · [UCore 构建配置](../../SConstruct) · [启动汇编](../../src/arch/riscv/boot.S)
 
 ## 从一个 C++ 函数开始
 
@@ -44,7 +44,7 @@ GCC 根据操作数和 clobber 理解汇编对周围代码的影响。汇编会�
 
 ### Trap 入口与 CSR 读写
 
-`trap_handle()` 通过 `csrr %0, scause` 读取 trap 原因。唯一的操作数在输出组中，所以 `%0` 对应接收 CSR 值的变量 `cause`。遇到非预期 trap 时，它还会读取 `stval`，并打印汇编入口保存的 `sepc`。 [UCore `trap.c`](../src/arch/riscv/trap.c)
+`trap_handle()` 通过 `csrr %0, scause` 读取 trap 原因。唯一的操作数在输出组中，所以 `%0` 对应接收 CSR 值的变量 `cause`。遇到非预期 trap 时，它还会读取 `stval`，并打印汇编入口保存的 `sepc`。 [UCore `trap.c`](../../src/arch/riscv/trap.c)
 
 ```c
 asm volatile("csrr %0, scause\n" : "=r"(cause));
@@ -54,7 +54,7 @@ asm volatile("csrr %0, scause\n" : "=r"(cause));
 
 ### 定时器的寄存器输入和立即数输入
 
-`read_time()` 使用 `asm volatile("rdtime %0\n" : "=r"(now));` 读取 RV64 的 `time` 计数器。`timer_wait()` 用 `csrrc %0, sstatus, %1` 将原 `sstatus` 写到 `previous_status`，同时按 `%1` 中的掩码清除 `SIE`。`csrs sie, %0` 和 `csrc sie, %0` 分别用寄存器掩码置位和清除 `STIE`。退出时，`csrs sstatus, %0` 使用 `"r"(previous_status & SSTATUS_SIE)` 恢复进入函数时的 `SIE` 状态。 [UCore `timer.c`](../src/arch/riscv/timer.c) · [RISC-V 计数器](https://docs.riscv.org/reference/isa/v20260120/unpriv/counters.html)
+`read_time()` 使用 `asm volatile("rdtime %0\n" : "=r"(now));` 读取 RV64 的 `time` 计数器。`timer_wait()` 用 `csrrc %0, sstatus, %1` 将原 `sstatus` 写到 `previous_status`，同时按 `%1` 中的掩码清除 `SIE`。`csrs sie, %0` 和 `csrc sie, %0` 分别用寄存器掩码置位和清除 `STIE`。退出时，`csrs sstatus, %0` 使用 `"r"(previous_status & SSTATUS_SIE)` 恢复进入函数时的 `SIE` 状态。 [UCore `timer.c`](../../src/arch/riscv/timer.c) · [RISC-V 计数器](https://docs.riscv.org/reference/isa/v20260120/unpriv/counters.html)
 
 ```c
 asm volatile("wfi\n\t"
@@ -76,7 +76,7 @@ register unsigned long a7 asm("a7") = extension;
 asm volatile("ecall\n" : "+r"(a0), "+r"(a1) : "r"(a6), "r"(a7) : "memory");
 ```
 
-`register ... asm("a0")` 是 GCC 的局部寄存器变量语法。变量作为内联汇编操作数时，这个声明将它绑定到 SBI 指定的寄存器。`ecall` 的指令文本没有 `%0` 等占位符，寄存器约定由 SBI 定义，仍需用操作数告诉 GCC 哪些寄存器会被读取和更新。 [GCC 局部寄存器变量](https://gcc.gnu.org/onlinedocs/gcc/Local-Register-Variables.html) · [UCore `sbi.c`](../src/arch/riscv/sbi.c)
+`register ... asm("a0")` 是 GCC 的局部寄存器变量语法。变量作为内联汇编操作数时，这个声明将它绑定到 SBI 指定的寄存器。`ecall` 的指令文本没有 `%0` 等占位符，寄存器约定由 SBI 定义，仍需用操作数告诉 GCC 哪些寄存器会被读取和更新。 [GCC 局部寄存器变量](https://gcc.gnu.org/onlinedocs/gcc/Local-Register-Variables.html) · [UCore `sbi.c`](../../src/arch/riscv/sbi.c)
 
 进入 OpenSBI 时，`a7` 是扩展编号，`a6` 是功能编号，`a0` 和 `a1` 是 UCore 这个封装传入的两个参数。返回后 `a0` 是错误码，`a1` 是返回值，所以两者用 `"+r"` 声明为读写。当前封装返回 `(long)a0`，用途是报告调用状态。 [SBI 二进制调用约定](https://github.com/riscv-non-isa/riscv-sbi-doc/blob/master/src/binary-encoding.adoc) · [UCore OpenSBI 启动与调用](02-opensbi-kernel.md)
 
@@ -90,7 +90,7 @@ asm volatile("sfence.vma x0, x0\n\t"
              : "=r"(active_satp) : "r"(satp) : "memory");
 ```
 
-`"r"(satp)` 是 `%1`，提供待写入的地址翻译配置。`"=r"(active_satp)` 是 `%0`，接收最后一条指令回读的值。C 代码随后比较两者，确认配置生效。第一条 `sfence.vma` 确保此前已对本 hart 可见的页表写入先于后续页表遍历，第二条在切换后使旧的地址翻译缓存项失效。两个 `x0` 将作用范围指定为所有虚拟地址和地址空间标识符（ASID）。 [UCore `sv39.c`](../src/arch/riscv/sv39.c) · [RISC-V 地址翻译屏障](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html) · [UCore Sv39 内存管理](04-sv39-memory-management.md)
+`"r"(satp)` 是 `%1`，提供待写入的地址翻译配置。`"=r"(active_satp)` 是 `%0`，接收最后一条指令回读的值。C 代码随后比较两者，确认配置生效。第一条 `sfence.vma` 确保此前已对本 hart 可见的页表写入先于后续页表遍历，第二条在切换后使旧的地址翻译缓存项失效。两个 `x0` 将作用范围指定为所有虚拟地址和地址空间标识符（ASID）。 [UCore `sv39.c`](../../src/arch/riscv/sv39.c) · [RISC-V 地址翻译屏障](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html) · [UCore Sv39 内存管理](04-sv39-memory-management.md)
 
 ## 在生成的 ELF 中查看指令
 

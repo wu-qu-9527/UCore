@@ -6,7 +6,7 @@ SBI（Supervisor Binary Interface）定义了内核调用固件服务的接口�
 
 QEMU 加载 `build/kernel.elf`，把内核镜像的最低加载地址交给 OpenSBI 作为下一阶段地址。当前链接布局中，该地址和 `_start` 一样，都是 `0x80200000`。OpenSBI 在机器模式（M-mode）完成初始化，将下一阶段地址写入 `mepc`，再用 `mret` 进入运行在监管模式（S-mode）的 UCore。 [ELF 格式解析](01-elf-format.md) · [OpenSBI 模式切换实现](https://github.com/riscv-software-src/opensbi/blob/v1.8.1/lib/sbi/sbi_hart.c)
 
-进入 `_start` 后，启动汇编把 `sp` 设为链接脚本定义的 `__stack_top`，再调用 `kernel_main()`。 [启动汇编](../src/arch/riscv/boot.S) · [链接脚本](../src/arch/riscv/kernel.ld)
+进入 `_start` 后，启动汇编把 `sp` 设为链接脚本定义的 `__stack_top`，再调用 `kernel_main()`。 [启动汇编](../../src/arch/riscv/boot.S) · [链接脚本](../../src/arch/riscv/kernel.ld)
 
 ## 内核调用 OpenSBI
 
@@ -18,7 +18,7 @@ QEMU 加载 `build/kernel.elf`，把内核镜像的最低加载地址交给 Open
 | 设置定时器 | `0x54494D45`（TIME） | `0` | RV64 上的 `a0` 是以 `time` 计数器为单位的绝对触发时间。 [定时器规范](https://github.com/riscv-non-isa/riscv-sbi-doc/blob/master/src/ext-time.adoc) |
 | 关机 | `0x53525354`（SRST） | `0` | `a0 = 0` 表示关机，`a1 = 0` 表示未指定原因。关机成功时调用不会返回。 [系统重置规范](https://docs.riscv.org/reference/sbi/v3.0/ext-sys-reset.html) |
 
-`sbi_set_timer()` 返回 `a0` 中的 SBI 状态，供定时器代码检查。若关机请求失败并返回，`kernel_main()` 会结束，启动汇编随后进入 `wfi` 等待循环。 [SBI 实现](../src/arch/riscv/sbi.c) · [定时器实现](../src/arch/riscv/timer.c) · [启动汇编](../src/arch/riscv/boot.S)
+`sbi_set_timer()` 返回 `a0` 中的 SBI 状态，供定时器代码检查。若关机请求失败并返回，`kernel_main()` 会结束，启动汇编随后进入 `wfi` 等待循环。 [SBI 实现](../../src/arch/riscv/sbi.c) · [定时器实现](../../src/arch/riscv/timer.c) · [启动汇编](../../src/arch/riscv/boot.S)
 
 ## 在 QEMU 里核对调用流程
 

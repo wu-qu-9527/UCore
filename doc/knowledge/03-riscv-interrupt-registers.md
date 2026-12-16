@@ -1,6 +1,6 @@
 # RISC-V 中断、Trap 与定时器
 
-本文介绍 RV64 的 M、S、U 模式下，CPU 如何接收中断、处理异常并恢复执行。UCore 的 S 模式定时器是贯穿全文的例子。想跟着代码学，可以先跑末尾的 QEMU 跟踪命令，再对照 `timer_sleep()` 和 `supervisor_trap()` 阅读。 [定时器源码](../src/arch/riscv/timer.c) · [Trap 入口](../src/arch/riscv/trap.c)
+本文介绍 RV64 的 M、S、U 模式下，CPU 如何接收中断、处理异常并恢复执行。UCore 的 S 模式定时器是贯穿全文的例子。想跟着代码学，可以先跑末尾的 QEMU 跟踪命令，再对照 `timer_sleep()` 和 `supervisor_trap()` 阅读。 [定时器源码](../../src/arch/riscv/timer.c) · [Trap 入口](../../src/arch/riscv/trap.c)
 
 ## Trap、中断与异常
 
@@ -69,10 +69,10 @@ M 模式有对应的一组寄存器。`mtvec` 指定入口，`mcause`、`mepc`�
 
 1. **保存硬件现场。** 以进入 S 模式为例，CPU 写入 `sepc`、`scause` 和 `stval`，把原特权级写入 `SPP`，把 `SIE` 复制到 `SPIE`，随后清除 `SIE`。这样处理函数能先保存自己需要的上下文。
 2. **跳到入口。** `stvec.MODE = 0` 是 Direct，所有 S 模式 trap 都到 `BASE`。UCore 使用 Vectored（`MODE = 1`），同步异常进入 `BASE`，异步中断进入 `BASE + 4 × 原因编号`。例如定时器中断进入 `BASE + 0x14`。每个表项用一条 4 字节的跳转指令进入 `supervisor_trap`。 [RISC-V `stvec` 规范](https://docs.riscv.org/reference/isa/priv/supervisor.html)
-3. **由软件保存通用寄存器。** UCore 在运行用户程序时把内核栈指针保存在 `sscratch`。收到 U 模式 trap 后，汇编入口先切换到内核栈，再保存寄存器。S 模式的 trap 沿用当时的内核栈。 [UCore trap 汇编入口](../src/arch/riscv/trap.S)
+3. **由软件保存通用寄存器。** UCore 在运行用户程序时把内核栈指针保存在 `sscratch`。收到 U 模式 trap 后，汇编入口先切换到内核栈，再保存寄存器。S 模式的 trap 沿用当时的内核栈。 [UCore trap 汇编入口](../../src/arch/riscv/trap.S)
 4. **恢复执行。** `sret` 将 `PC` 设为 `sepc`，通过 `SPP` 恢复特权级，通过 `SPIE` 恢复 `SIE`。定时器处理保持 `sepc`，继续原来的执行流。如果页故障处理成功，也可以保留 `sepc` 来重试那条指令。 [RISC-V trap 返回指令](https://docs.riscv.org/reference/isa/v20250508/_attachments/riscv-privileged.pdf#page=65)
 
-`ecall` 触发时，硬件保存的是这条指令自身的地址。`ecall` 的编码宽度是 4 字节。UCore 处理用户程序的输出调用后，将保存的 `sepc` 加 4，再用 `sret` 回到 U 模式的下一条指令。程序退出时，汇编入口恢复进入 U 模式前保存的内核现场，从 `user_run()` 返回。SBI 调用则由固件将 `mepc` 加 4，再通过 `mret` 返回。 [UCore trap 处理](../src/arch/riscv/trap.c) · [RISC-V `ecall` 规范](https://docs.riscv.org/reference/isa/v20250508/_attachments/riscv-privileged.pdf#page=65)
+`ecall` 触发时，硬件保存的是这条指令自身的地址。`ecall` 的编码宽度是 4 字节。UCore 处理用户程序的输出调用后，将保存的 `sepc` 加 4，再用 `sret` 回到 U 模式的下一条指令。程序退出时，汇编入口恢复进入 U 模式前保存的内核现场，从 `user_run()` 返回。SBI 调用则由固件将 `mepc` 加 4，再通过 `mret` 返回。 [UCore trap 处理](../../src/arch/riscv/trap.c) · [RISC-V `ecall` 规范](https://docs.riscv.org/reference/isa/v20250508/_attachments/riscv-privileged.pdf#page=65)
 
 ## 对照 `timer_sleep()` 阅读
 

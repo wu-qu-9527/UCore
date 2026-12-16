@@ -90,7 +90,7 @@ riscv64-unknown-elf-readelf.exe -sW .\build\kernel.elf
 
 第一个段把文件从 `0x1000` 起的 `0x68` 字节复制到内存 `0x80200000`。例如，`.rodata` 的文件偏移是 `0x1058`，它在段内的偏移就是 `0x1058 - 0x1000 = 0x58`，对应内存地址 `0x80200058`。
 
-第二个段的 `p_filesz` 是 `0`，所以同一个文件偏移在这里对应零个待读取字节。`PT_LOAD` 要将内存中超出 `p_filesz` 的部分清零，因此内存范围 `[0x80201000, 0x80202000)` 共 4 KiB，全由加载器清零。`__stack_top` 就是末端地址 `0x80202000`，启动汇编把 `sp` 设到那里，栈向低地址增长。 [PT_LOAD 的文件大小与内存大小](https://gabi.xinuos.com/elf/07-pheader.html) · [启动汇编](../src/arch/riscv/boot.S)
+第二个段的 `p_filesz` 是 `0`，所以同一个文件偏移在这里对应零个待读取字节。`PT_LOAD` 要将内存中超出 `p_filesz` 的部分清零，因此内存范围 `[0x80201000, 0x80202000)` 共 4 KiB，全由加载器清零。`__stack_top` 就是末端地址 `0x80202000`，启动汇编把 `sp` 设到那里，栈向低地址增长。 [PT_LOAD 的文件大小与内存大小](https://gabi.xinuos.com/elf/07-pheader.html) · [启动汇编](../../src/arch/riscv/boot.S)
 
 ## 用节头和符号核对链接脚本
 
@@ -98,7 +98,7 @@ riscv64-unknown-elf-readelf.exe -sW .\build\kernel.elf
 
 | 节 | 在本内核中的用途 |
 | --- | --- |
-| `.text` | 存放指令。链接脚本把输入节 `.text.boot` 放在最前面，所以 `_start` 就在 `0x80200000`。 [链接脚本](../src/arch/riscv/kernel.ld) |
+| `.text` | 存放指令。链接脚本把输入节 `.text.boot` 放在最前面，所以 `_start` 就在 `0x80200000`。 [链接脚本](../../src/arch/riscv/kernel.ld) |
 | `.rodata` | 存放问候语等只读数据。本次构建位于 `0x80200058`。 |
 | `.data` | 链接脚本为有初值的可写数据提供位置。本次构建没有对应的输入数据，`readelf` 因此没有列出这个节。 |
 | `.bss` | 以 `SHT_NOBITS` 表示只占内存的内容。本次构建在这里预留启动栈。 |
