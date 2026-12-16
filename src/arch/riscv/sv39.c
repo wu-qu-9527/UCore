@@ -45,12 +45,7 @@ static _Alignas(SV39_PAGE_SIZE) uint64_t kernel_level2[TABLE_ENTRIES];
 static _Alignas(SV39_PAGE_SIZE) uint64_t user_level2[USER_TASK_COUNT][TABLE_ENTRIES];
 static _Alignas(SV39_PAGE_SIZE) uint64_t user_level1[USER_TASK_COUNT][TABLE_ENTRIES];
 
-_Static_assert(USER_CODE_BASE % SV39_PAGE_SIZE == 0 && USER_CODE_SIZE % SV39_PAGE_SIZE == 0 &&
-               USER_STACK_BASE % SV39_PAGE_SIZE == 0,
-               "User mappings must be page aligned");
-_Static_assert(USER_CODE_BASE + USER_CODE_SIZE <= USER_STACK_BASE &&
-               USER_STACK_TOP <= ROOT_SPAN,
-               "User code and stack must fit under root entry 0");
+_Static_assert(USER_STACK_TOP <= ROOT_SPAN, "User stack must fit under root entry 0");
 
 /* 跳过页内偏移和更低级的索引，再取低 9 位。例如 level=1 时取地址的第 29 至 21 位。 */
 static unsigned int vpn_index(uintptr_t address, unsigned int level)
@@ -275,12 +270,11 @@ uintptr_t sv39_init(void)
     return root;
 }
 
-uintptr_t sv39_init_user(size_t slot, uintptr_t code_address, uintptr_t stack_address)
+uintptr_t sv39_init_user(size_t slot)
 {
     if (slot >= USER_TASK_COUNT || user_level2[slot][0] != 0) {
         return 0;
     }
-    uintptr_t root = (uintptr_t)user_level2[slot];
     /*
      * 只复制根表项，内核分支仍指向同一批下级页表。切入任务页表后，
      * 内核仍能访问 trap 入口和内核栈，而 U 态受内核叶子项的 U=0 限制。
@@ -288,15 +282,7 @@ uintptr_t sv39_init_user(size_t slot, uintptr_t code_address, uintptr_t stack_ad
      */
     memcpy(user_level2[slot], kernel_level2, sizeof(kernel_level2));
     user_level2[slot][0] = make_pte((uintptr_t)user_level1[slot], PTE_VALID);
-
-    if (!sv39_map_range(root, USER_CODE_BASE, code_address, USER_CODE_SIZE,
-                        PTE_USER | PTE_READ | PTE_EXECUTE) ||
-        !sv39_map(root, USER_STACK_BASE, stack_address, PTE_USER | PTE_READ | PTE_WRITE)) {
-        /* 栈映射失败时，代码映射可能已经建好。统一回收整个私有分支。 */
-        sv39_unmap_user(slot);
-        return 0;
-    }
-    return root;
+    return (uintptr_t)user_level2[slot];
 }
 
 void sv39_unmap_user(size_t slot)

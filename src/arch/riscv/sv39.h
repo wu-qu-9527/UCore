@@ -33,8 +33,8 @@ bool sv39_unmap_range(uintptr_t root, uintptr_t va, size_t size);
 /* 在 Bare 模式下建立内核镜像和页池的恒等映射。成功返回根页表物理地址，失败返回 0。 */
 uintptr_t sv39_init(void);
 
-/* 在 sv39_init 后为任务槽映射代码和栈。传入页对齐的物理地址，返回任务根页表物理地址或 0。 */
-uintptr_t sv39_init_user(size_t slot, uintptr_t code_address, uintptr_t stack_address);
+/* 在 sv39_init 后创建共享内核映射的任务根页表。私有分支初始为空，失败返回 0。 */
+uintptr_t sv39_init_user(size_t slot);
 
 /* 先切离该任务的根页表，再调用此函数回收私有页表。代码和栈仍由调用方管理。 */
 void sv39_unmap_user(size_t slot);

@@ -1,4 +1,5 @@
 #include <assert.h>
+#include "../src/address_space.h"
 #include "../src/arch/riscv/sv39.h"
 #include "../src/page_pool.h"
 #include "../src/user_layout.h"
@@ -138,12 +139,6 @@ static void test_boundaries(uintptr_t root)
 
 static void test_boot_mappings(void)
 {
-    /* 预留一段对齐的用户数据，销毁页表后仍应由调用方释放。 */
-    uintptr_t data = page_alloc();
-    assert(data == (uintptr_t)ram);
-    for (size_t offset = PAGE; offset < MEGA; offset += PAGE) {
-        assert(page_alloc() == data + offset);
-    }
     uintptr_t root = sv39_init();
     uintptr_t pool = (uintptr_t)ram;
     assert(root != 0);
@@ -158,40 +153,84 @@ static void test_boot_mappings(void)
     }
     assert(entry_at(root, pool + sizeof(ram), 0) == 0);
     assert(!sv39_map(root, pool + PAGE, 0, RW));
+}
 
-    uintptr_t stack = page_alloc();
+static void test_address_spaces(uintptr_t data)
+{
+    struct address_space space = {0};
+    struct address_space other = {0};
     size_t before = page_pool_available();
-    assert(!sv39_init_user(0, 0x40200000, stack + 1));
-    assert(page_pool_available() == before);
-    uintptr_t user = sv39_init_user(0, 0x40200000, stack);
-    assert(user != 0);
+    assert(!address_space_init(&space, 0, 0x40200001));
+    assert(space.root == 0 && page_pool_available() == before);
+    assert(address_space_init(&space, 0, 0x40200000));
+    uintptr_t user = space.root;
+    uintptr_t stack = space.stack_page;
+    assert(user != 0 && stack != 0);
     assert((entry_at(user, USER_CODE_BASE, 0) & 31) == (RX | PTE_USER | 1));
     assert((entry_at(user, USER_STACK_BASE, 0) & 31) == (RW | PTE_USER | 1));
+    assert(((entry_at(user, USER_STACK_BASE, 0) >> 10) << 12) == stack);
+
+    /* 重复初始化和占用同一个槽都不能破坏已运行的任务。 */
+    assert(!address_space_init(&space, 1, 0x40200000));
+    assert(!address_space_init(&other, 0, 0x40200000));
+    address_space_destroy(&other);
+    assert(address_space_init(&other, 1, 0x40200000));
+    assert(other.root != user && other.stack_page != stack);
     assert(!sv39_unmap(user, 0x40200000));
     assert(!sv39_map(user, 0x40203000, stack, RW | PTE_USER));
     assert(sv39_map_range(user, MEGA, data, MEGA, RW | PTE_USER));
     assert(((entry_at(user, MEGA, 0) >> 10) << 12) == data);
     assert(sv39_map(user, 0, stack, RW | PTE_USER));
-    sv39_unmap_user(0);
+
+    address_space_destroy(&space);
+    assert(space.root == 0 && space.stack_page == 0);
     assert(entry_at(user, USER_STACK_BASE, 2) == 0);
-    assert(page_pool_available() == before);
     assert(!sv39_map(user, 0, stack, RW | PTE_USER));
-    assert(sv39_init_user(0, 0x40200000, stack) == user);
+    assert(address_space_init(&space, 0, 0x40200000));
+    assert(space.root == user);
     assert(entry_at(user, MEGA, 1) == 0 && entry_at(user, 0, 0) == 0);
-    sv39_unmap_user(0);
-    assert(page_pool_available() == before && page_free(stack));
+    address_space_destroy(&space);
+    address_space_destroy(&space);
+    assert(((entry_at(other.root, USER_STACK_BASE, 0) >> 10) << 12) == other.stack_page);
+    address_space_destroy(&other);
+    assert(page_pool_available() == before);
     for (size_t offset = 0; offset < MEGA; offset += PAGE) {
         assert(page_free(data + offset));
     }
 }
 
+/* 调用时只剩四页，返回时恢复原有可用页数。 */
+static void test_address_space_exhaustion(void)
+{
+    /* 当前代码和栈共用一张 0 级表。只剩一页时，代码映射成功后栈分配失败。 */
+    uintptr_t held[4];
+    for (size_t i = 0; i < 4; ++i) {
+        held[i] = page_alloc();
+        assert(held[i] != 0);
+    }
+    struct address_space space = {0};
+    assert(!address_space_init(&space, 0, 0x40200000));
+    assert(space.root == 0 && page_pool_available() == 0);
+    assert(page_free(held[0]));
+    assert(!address_space_init(&space, 0, 0x40200000));
+    assert(space.root == 0 && page_pool_available() == 1);
+    assert(page_free(held[1]));
+    assert(address_space_init(&space, 0, 0x40200000));
+    assert(page_pool_available() == 0);
+    address_space_destroy(&space);
+    assert(page_pool_available() == 2);
+    assert(page_free(held[2]) && page_free(held[3]));
+}
+
 static void test_exhaustion(uintptr_t root)
 {
-    /* 跨过 1 GiB 边界，需要两张 1 级表和两张 0 级表。 */
-    const uintptr_t va = 7UL * GIGA - PAGE;
     while (page_pool_available() > 4) {
         assert(page_alloc() != 0);
     }
+    test_address_space_exhaustion();
+
+    /* 跨过 1 GiB 边界，需要两张 1 级表和两张 0 级表。 */
+    const uintptr_t va = 7UL * GIGA - PAGE;
     uintptr_t last = page_alloc();
     assert(last != 0 && page_pool_available() == 3);
     unsigned int sync = flushes;
@@ -216,7 +255,13 @@ int main(void)
         .count = 2,
     };
     assert(page_pool_init(&usable));
+    /* 在创建内核页表前预留对齐的用户数据页，销毁地址空间后由测试归还。 */
+    uintptr_t data = (uintptr_t)ram;
+    for (size_t offset = 0; offset < MEGA; offset += PAGE) {
+        assert(page_alloc() == data + offset);
+    }
     test_boot_mappings();
+    test_address_spaces(data);
     test_ranges((uintptr_t)root_table);
     test_across_tables((uintptr_t)root_table);
     test_boundaries((uintptr_t)root_table);

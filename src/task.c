@@ -1,9 +1,9 @@
+#include "address_space.h"
 #include "arch/riscv/sv39.h"
 #include "arch/riscv/task_context.h"
 #include "arch/riscv/timer.h"
 #include "arch/riscv/trap.h"
 #include "kprintf.h"
-#include "page_pool.h"
 #include "task.h"
 #include "user_apps.h"
 #include "user_layout.h"
@@ -21,14 +21,11 @@ enum {
     TASK_KERNEL_STACK_SIZE = 4096,
 };
 
-_Static_assert(USER_STACK_SIZE == SV39_PAGE_SIZE, "Each user stack must fit one pool page");
-
 struct task {
     struct task_context context;
     enum task_state state;
     uintptr_t entry;
-    uintptr_t page_table_root;
-    uintptr_t user_stack;
+    struct address_space space;
     long exit_status;
 };
 
@@ -69,17 +66,11 @@ static bool task_init_all(void)
             kprintf("Failed to load user ELF: %s\n", app->name);
             return false;
         }
-        task->user_stack = page_alloc();
-        if (task->user_stack == 0) {
-            kprintf("Failed to allocate user stack: %s\n", app->name);
+        if (!address_space_init(&task->space, i, (uintptr_t)user_code[i])) {
+            kprintf("Failed to initialize user address space: %s\n", app->name);
             return false;
         }
         task->entry = entry;
-        task->page_table_root = sv39_init_user(i, (uintptr_t)user_code[i], task->user_stack);
-        if (task->page_table_root == 0) {
-            kprintf("Failed to map user pages: %s\n", app->name);
-            return false;
-        }
         task->context.ra = (uintptr_t)task_start;
         task->context.sp = (uintptr_t)(kernel_stacks[i] + TASK_KERNEL_STACK_SIZE);
         task->state = TASK_READY;
@@ -87,20 +78,10 @@ static bool task_init_all(void)
     return true;
 }
 
-static void task_release_stack(size_t slot)
-{
-    struct task *task = &tasks[slot];
-    if (task->user_stack != 0) {
-        sv39_unmap_user(slot);
-        page_free(task->user_stack);
-        task->user_stack = 0;
-    }
-}
-
 void task_manager_run(uintptr_t kernel_root)
 {
     if (!task_init_all()) {
-        goto release_stacks;
+        goto release_spaces;
     }
 
     size_t remaining = USER_TASK_COUNT;
@@ -116,7 +97,7 @@ void task_manager_run(uintptr_t kernel_root)
             kprintf("Failed to arm user time slice: %ld\n", timer_status);
             break;
         }
-        const bool active = sv39_enable(task->page_table_root) != 0;
+        const bool active = sv39_enable(task->space.root) != 0;
         if (active) {
             task->state = TASK_RUNNING;
             running_task = task;
@@ -133,14 +114,14 @@ void task_manager_run(uintptr_t kernel_root)
             break;
         }
         if (task->state == TASK_EXITED) {
-            task_release_stack(i);
+            address_space_destroy(&task->space);
             --remaining;
             kprintf("U-mode %s exited with status %ld\n", app->name, task->exit_status);
         }
     }
 
-release_stacks:
+release_spaces:
     for (size_t i = 0; i < USER_TASK_COUNT; ++i) {
-        task_release_stack(i);
+        address_space_destroy(&tasks[i].space);
     }
 }
