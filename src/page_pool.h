@@ -6,11 +6,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* 启用 Sv39 前使用 boot_memory_build 成功生成的可用内存表初始化页池，仅允许初始化一次。 */
+/* 从 boot_memory_build 的结果中选取最大的连续区间初始化页池，仅允许初始化一次。 */
 bool page_pool_init(const struct memory_map *usable);
 
-/* Visit the pool's physical ranges, including pages already allocated from them. */
-bool page_pool_visit(bool (*visit)(uintptr_t start, uintptr_t end));
+/* 返回整个页池的物理地址区间 [start, end)，包括已分配的页。 */
+struct memory_range page_pool_range(void);
 
 /* Return the number of pages available to allocate. */
 size_t page_pool_available(void);
@@ -20,14 +20,5 @@ uintptr_t page_alloc(void);
 
 /* Return an allocated page. The caller must remove any live user mappings first. */
 bool page_free(uintptr_t address);
-
-/* 启用分页后，旧版任务代码仍需使用内核镜像内已映射的静态页。 */
-enum { PAGE_POOL_PAGE_SIZE = 4096 };
-
-/* Return a zeroed, page-aligned kernel address, or NULL when exhausted. */
-void *page_pool_alloc(void);
-
-/* Return false if page is outside the pool, unaligned, or already free. */
-bool page_pool_free(void *page);
 
 #endif

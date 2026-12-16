@@ -21,14 +21,14 @@ enum {
     TASK_KERNEL_STACK_SIZE = 4096,
 };
 
-_Static_assert(USER_STACK_SIZE == PAGE_POOL_PAGE_SIZE, "Each user stack must fit one pool page");
+_Static_assert(USER_STACK_SIZE == SV39_PAGE_SIZE, "Each user stack must fit one pool page");
 
 struct task {
     struct task_context context;
     enum task_state state;
     uintptr_t entry;
     uintptr_t page_table_root;
-    void *user_stack;
+    uintptr_t user_stack;
     long exit_status;
 };
 
@@ -69,13 +69,17 @@ static bool task_init_all(void)
             kprintf("Failed to load user ELF: %s\n", app->name);
             return false;
         }
-        task->user_stack = page_pool_alloc();
-        if (task->user_stack == NULL) {
+        task->user_stack = page_alloc();
+        if (task->user_stack == 0) {
             kprintf("Failed to allocate user stack: %s\n", app->name);
             return false;
         }
         task->entry = entry;
-        task->page_table_root = sv39_init_user(i, (uintptr_t)user_code[i], (uintptr_t)task->user_stack);
+        task->page_table_root = sv39_init_user(i, (uintptr_t)user_code[i], task->user_stack);
+        if (task->page_table_root == 0) {
+            kprintf("Failed to map user pages: %s\n", app->name);
+            return false;
+        }
         task->context.ra = (uintptr_t)task_start;
         task->context.sp = (uintptr_t)(kernel_stacks[i] + TASK_KERNEL_STACK_SIZE);
         task->state = TASK_READY;
@@ -86,10 +90,10 @@ static bool task_init_all(void)
 static void task_release_stack(size_t slot)
 {
     struct task *task = &tasks[slot];
-    if (task->user_stack != NULL) {
+    if (task->user_stack != 0) {
         sv39_unmap_user(slot);
-        page_pool_free(task->user_stack);
-        task->user_stack = NULL;
+        page_free(task->user_stack);
+        task->user_stack = 0;
     }
 }
 

@@ -34,7 +34,7 @@
 3. **读取 RAM。** 遍历根节点下已启用且 `device_type = "memory"` 的子节点。`parse_reg()` 按根节点指定的单元数拆分 `reg`，用 `read_cells()` 将大端单元组合成地址和长度，把每段 RAM 以 `[起始地址, 起始地址 + 长度)` 写入 `ram`。
 4. **补充静态保留区。** 如果存在已启用的 `/reserved-memory`，再将其已启用子节点的 `reg` 区间写入 `reserved`。这些节点和内存保留块是两个独立的保留区来源。
 
-两张表各能容纳 64 个非空区间。[`boot_memory_build()`](../src/boot_memory.c) 合并 RAM 区间，扣除 OpenSBI、内核和 `reserved` 中的范围，剩余的完整物理页交给 [`page_pool_init()`](../src/page_pool.c) 管理。
+两张表各能容纳 64 个非空区间。[`boot_memory_build()`](../src/boot_memory.c) 合并 RAM 区间，扣除 OpenSBI、内核和 `reserved` 中的范围，再由 [`page_pool_init()`](../src/page_pool.c) 选取最大的连续可用区间作为页池。若多个区间等长，优先选择起始地址最低的区间。其余区间暂不使用。
 
 当前 QEMU 默认配置的设备树中，RAM 节点的一部分如下。
 

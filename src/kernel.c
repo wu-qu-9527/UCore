@@ -61,6 +61,11 @@ void kernel_main(unsigned long hart_id, const void *dtb)
 
     trap_init();
     uintptr_t root_address = sv39_init();
+    if (root_address == 0) {
+        kprintf("Failed to map the kernel and physical page pool\n");
+        sbi_shutdown();
+        return;
+    }
     kprintf("Sv39 initialized root=0x%lx\n", (unsigned long)root_address);
     uint64_t satp = sv39_enable(root_address);
     if (satp == 0) {

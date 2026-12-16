@@ -1,21 +1,48 @@
 #ifndef UCORE_RISCV_SV39_H
 #define UCORE_RISCV_SV39_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-enum { SV39_PAGE_SIZE = 4096 };
+enum {
+    SV39_PAGE_SHIFT = 12,
+    SV39_PAGE_SIZE = 1 << SV39_PAGE_SHIFT,
+    PTE_READ = 1 << 1,
+    PTE_WRITE = 1 << 2,
+    PTE_EXECUTE = 1 << 3,
+    PTE_USER = 1 << 4,
+};
 
-/* In Bare mode, map the boot image and return the kernel root physical address. */
+/**
+ * map / unmap 操作单个 4 KiB 页，带 _range 的版本操作连续的多个页。
+ * root 是内核可直接访问的根页表物理地址。va 是虚拟起址，pa 是物理起址，
+ * size 是非零字节数，三者均须按页对齐。任务根页表仅允许修改最低的 1 GiB。
+ *
+ * map 将 [va, va + size) 逐页映射到从 pa 开始的连续物理页，不覆盖已有映射。
+ * 调用方提供数据页和 R/W/X/U 权限，W 必须与 R 同时设置。缺少的页表由内核分配。
+ * unmap 要求整段都已映射为 4 KiB 页。解除映射后保留空页表，不释放数据页。
+ *
+ * 调用方须串行访问页表和物理页池。失败时保留原映射，成功后仅同步当前 hart。
+ */
+bool sv39_map(uintptr_t root, uintptr_t va, uintptr_t pa, unsigned int flags);
+bool sv39_unmap(uintptr_t root, uintptr_t va);
+bool sv39_map_range(uintptr_t root, uintptr_t va, uintptr_t pa, size_t size, unsigned int flags);
+bool sv39_unmap_range(uintptr_t root, uintptr_t va, size_t size);
+
+/* 在 Bare 模式下建立内核镜像和页池的恒等映射。成功返回根页表物理地址，失败返回 0。 */
 uintptr_t sv39_init(void);
 
-/* After sv39_init, map a task slot's page-aligned code and stack alongside the kernel. */
+/* 在 sv39_init 后为任务槽映射代码和栈。传入页对齐的物理地址，返回任务根页表物理地址或 0。 */
 uintptr_t sv39_init_user(size_t slot, uintptr_t code_address, uintptr_t stack_address);
 
-/* Detach user mappings after switching away from the slot's root. */
+/* 先切离该任务的根页表，再调用此函数回收私有页表。代码和栈仍由调用方管理。 */
 void sv39_unmap_user(size_t slot);
 
-/* Activate a root page table and return the verified satp value, or zero on failure. */
+/* 同步当前 hart 的页表写入和后续地址转换，不影响其他 hart。 */
+void sv39_flush(void);
+
+/* 在当前 hart 上启用指定的根页表。成功返回读回并核对过的 satp 值，失败返回 0。 */
 uint64_t sv39_enable(uintptr_t root_address);
 
 #endif

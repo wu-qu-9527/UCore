@@ -1,0 +1,225 @@
+#include <assert.h>
+#include "../src/arch/riscv/sv39.h"
+#include "../src/page_pool.h"
+#include "../src/user_layout.h"
+
+enum {
+    PAGE = SV39_PAGE_SIZE,
+    MEGA = 1 << 21,
+    GIGA = 1 << 30,
+    RW = PTE_READ | PTE_WRITE,
+    RX = PTE_READ | PTE_EXECUTE,
+};
+
+static _Alignas(PAGE) unsigned char ram[2 * MEGA + PAGE] __attribute__((section(".test_ram")));
+static _Alignas(PAGE) uint64_t root_table[512];
+static unsigned int flushes;
+
+void sv39_flush(void)
+{
+    ++flushes;
+}
+
+/* 独立核对生成的各级表项。 */
+static uint64_t entry_at(uintptr_t root, uintptr_t va, unsigned int level)
+{
+    uint64_t *table = (uint64_t *)root;
+    for (unsigned int i = 2; ; --i) {
+        uint64_t entry = table[(va >> (12 + 9 * i)) & 511];
+        if (i == level) {
+            return entry;
+        }
+        assert((entry & 15) == 1);
+        table = (uint64_t *)((entry >> 10) << 12);
+    }
+}
+
+static void test_ranges(uintptr_t root)
+{
+    const uintptr_t va = GIGA - PAGE;
+    const uintptr_t pa = 0x81000000;
+    size_t before = page_pool_available();
+    unsigned int sync = flushes;
+    assert(sv39_map_range(root, va, pa, 3 * PAGE, RW));
+    assert(flushes == sync + 1 && page_pool_available() == before - 4);
+    for (size_t i = 0; i < 3; ++i) {
+        uint64_t leaf = entry_at(root, va + i * PAGE, 0);
+        assert(((leaf >> 10) << 12) == pa + i * PAGE);
+        assert((leaf & 0x3ff) == (RW | 0xc1));
+    }
+    assert(!sv39_map(root, va, pa, PTE_READ));
+    assert(!sv39_unmap_range(root, va, 4 * PAGE));
+    assert(sv39_unmap_range(root, va, 3 * PAGE));
+    assert(!sv39_unmap(root, va));
+    assert(sv39_map(root, va, pa, PTE_READ));
+    assert(page_pool_available() == before - 4);
+    assert(sv39_unmap(root, va));
+
+    /* 跨 2 MiB 边界时，后一页冲突不得留下前一页或消耗页表页。 */
+    assert(sv39_map(root, 2 * MEGA, pa, RX));
+    before = page_pool_available();
+    assert(!sv39_map_range(root, 2 * MEGA - PAGE, pa, 2 * PAGE, RW));
+    assert(entry_at(root, MEGA, 1) == 0 && page_pool_available() == before);
+    assert(sv39_unmap(root, 2 * MEGA));
+    assert(sv39_map_range(root, 2 * MEGA - PAGE, pa, 2 * PAGE, RW));
+    assert(sv39_unmap_range(root, 2 * MEGA - PAGE, 2 * PAGE));
+}
+
+static void test_across_tables(uintptr_t root)
+{
+    /* 首尾各一页，中间完整覆盖一张 0 级页表，三张表共用一张 1 级页表。 */
+    const uintptr_t va = 3UL * GIGA + MEGA - PAGE;
+    const uintptr_t pa = 0x82000000 + MEGA - PAGE;
+    const size_t size = MEGA + 2 * PAGE;
+
+    /* 即使 VA 和 PA 同时跨入对齐的 2 MiB 区间，冲突也不能留下前缀。 */
+    const uintptr_t conflict = va + GIGA;
+    assert(sv39_map(root, conflict + PAGE, pa + PAGE, RX));
+    size_t reserved = page_pool_available();
+    unsigned int sync = flushes;
+    assert(!sv39_map_range(root, conflict, pa, size, RW));
+    assert(entry_at(root, conflict, 1) == 0 && page_pool_available() == reserved && flushes == sync);
+    assert(sv39_unmap(root, conflict + PAGE));
+
+    size_t before = page_pool_available();
+
+    sync = flushes;
+    assert(sv39_map_range(root, va, pa, size, RW));
+    assert(page_pool_available() == before - 4 && flushes == sync + 1);
+    for (size_t offset = 0; offset < size; offset += PAGE) {
+        assert(((entry_at(root, va + offset, 0) >> 10) << 12) == pa + offset);
+    }
+    assert(entry_at(root, va - PAGE, 0) == 0 && entry_at(root, va + size, 0) == 0);
+    assert(sv39_unmap_range(root, va, size));
+    assert(flushes == sync + 2);
+
+    /* 区间末尾的冲突或空洞不能改变前面的表项。 */
+    uintptr_t last = va + MEGA;
+    assert(sv39_map(root, last, pa, RX));
+    sync = flushes;
+    assert(!sv39_map_range(root, va + PAGE, pa, MEGA, RW));
+    assert(flushes == sync && entry_at(root, va + PAGE, 0) == 0);
+    assert(sv39_unmap(root, last));
+    assert(sv39_map_range(root, va + PAGE, pa, MEGA - PAGE, RW));
+    sync = flushes;
+    assert(!sv39_unmap_range(root, va + PAGE, MEGA));
+    assert(flushes == sync && entry_at(root, va + PAGE, 0) != 0);
+    assert(sv39_unmap_range(root, va + PAGE, MEGA - PAGE));
+    assert(page_pool_available() == before - 4);
+}
+
+static void test_boundaries(uintptr_t root)
+{
+    const uintptr_t limit = 1UL << 38;
+    const uintptr_t top = UINTPTR_MAX - PAGE + 1;
+    assert(!sv39_map(0, 0, 0, RW));
+    assert(!sv39_map(root + 1, 0, 0, RW));
+    assert(!sv39_map(root, 1, 0, RW));
+    assert(!sv39_map(root, 0, 1, RW));
+    assert(!sv39_map(root, 0, 0, PTE_WRITE));
+    assert(!sv39_map(root, 0, 0, PTE_USER));
+    assert(!sv39_map(root, 0, 0, RW | 1));
+    assert(!sv39_map_range(root, 0, 0, 0, RW));
+    assert(!sv39_unmap_range(root, 0, PAGE + 1));
+    assert(!sv39_map(root, limit, 0, RW));
+    assert(!sv39_map_range(root, limit - PAGE, 0, 2 * PAGE, RW));
+    assert(!sv39_map_range(root, top, 0, 2 * PAGE, RW));
+    assert(!sv39_map_range(root, 0, (1UL << 56) - PAGE, 2 * PAGE, RW));
+    /* 模拟已有的 1 GiB 叶子，不能把它当作下级页表。 */
+    root_table[5] = RW | 1;
+    assert(!sv39_map(root, 5UL * GIGA, 0, RW));
+    assert(!sv39_unmap(root, 5UL * GIGA));
+    assert(root_table[5] == (RW | 1));
+    root_table[5] = 0;
+
+    assert(sv39_map(root, top, 0, PTE_EXECUTE));
+    assert(sv39_unmap(root, top));
+}
+
+static void test_boot_mappings(void)
+{
+    /* 预留一段对齐的用户数据，销毁页表后仍应由调用方释放。 */
+    uintptr_t data = page_alloc();
+    assert(data == (uintptr_t)ram);
+    for (size_t offset = PAGE; offset < MEGA; offset += PAGE) {
+        assert(page_alloc() == data + offset);
+    }
+    uintptr_t root = sv39_init();
+    uintptr_t pool = (uintptr_t)ram;
+    assert(root != 0);
+    assert((entry_at(root, 0x40200000, 0) & 31) == (RX | 1));
+    assert((entry_at(root, 0x40202000, 0) & 31) == (RW | 1));
+    assert(entry_at(root, pool - MEGA, 1) == 0);
+    /* 整个页池都应逐页恒等映射，包括已分配的页。 */
+    for (uintptr_t address = pool; address < pool + sizeof(ram); address += PAGE) {
+        uint64_t leaf = entry_at(root, address, 0);
+        assert(((leaf >> 10) << 12) == address);
+        assert((leaf & 31) == (RW | 1));
+    }
+    assert(entry_at(root, pool + sizeof(ram), 0) == 0);
+    assert(!sv39_map(root, pool + PAGE, 0, RW));
+
+    uintptr_t stack = page_alloc();
+    size_t before = page_pool_available();
+    assert(!sv39_init_user(0, 0x40200000, stack + 1));
+    assert(page_pool_available() == before);
+    uintptr_t user = sv39_init_user(0, 0x40200000, stack);
+    assert(user != 0);
+    assert((entry_at(user, USER_CODE_BASE, 0) & 31) == (RX | PTE_USER | 1));
+    assert((entry_at(user, USER_STACK_BASE, 0) & 31) == (RW | PTE_USER | 1));
+    assert(!sv39_unmap(user, 0x40200000));
+    assert(!sv39_map(user, 0x40203000, stack, RW | PTE_USER));
+    assert(sv39_map_range(user, MEGA, data, MEGA, RW | PTE_USER));
+    assert(((entry_at(user, MEGA, 0) >> 10) << 12) == data);
+    assert(sv39_map(user, 0, stack, RW | PTE_USER));
+    sv39_unmap_user(0);
+    assert(entry_at(user, USER_STACK_BASE, 2) == 0);
+    assert(page_pool_available() == before);
+    assert(!sv39_map(user, 0, stack, RW | PTE_USER));
+    assert(sv39_init_user(0, 0x40200000, stack) == user);
+    assert(entry_at(user, MEGA, 1) == 0 && entry_at(user, 0, 0) == 0);
+    sv39_unmap_user(0);
+    assert(page_pool_available() == before && page_free(stack));
+    for (size_t offset = 0; offset < MEGA; offset += PAGE) {
+        assert(page_free(data + offset));
+    }
+}
+
+static void test_exhaustion(uintptr_t root)
+{
+    /* 跨过 1 GiB 边界，需要两张 1 级表和两张 0 级表。 */
+    const uintptr_t va = 7UL * GIGA - PAGE;
+    while (page_pool_available() > 4) {
+        assert(page_alloc() != 0);
+    }
+    uintptr_t last = page_alloc();
+    assert(last != 0 && page_pool_available() == 3);
+    unsigned int sync = flushes;
+    assert(!sv39_map_range(root, va, 0, 2 * PAGE, RW));
+    assert(entry_at(root, va, 2) == 0 && entry_at(root, va + PAGE, 2) == 0);
+    assert(page_pool_available() == 3 && flushes == sync);
+
+    /* 归还一页后恰好够用。页池耗尽后仍能复用已有页表。 */
+    assert(page_free(last));
+    assert(sv39_map_range(root, va, 0, 2 * PAGE, RW));
+    assert(page_pool_available() == 0);
+    assert(sv39_unmap_range(root, va, 2 * PAGE));
+    assert(sv39_map(root, va, 0, RW));
+    assert(sv39_unmap(root, va));
+}
+
+int main(void)
+{
+    struct memory_map usable = {
+        .ranges = {{(uintptr_t)ram - MEGA, (uintptr_t)ram - PAGE},
+                   {(uintptr_t)ram, (uintptr_t)ram + sizeof(ram)}},
+        .count = 2,
+    };
+    assert(page_pool_init(&usable));
+    test_boot_mappings();
+    test_ranges((uintptr_t)root_table);
+    test_across_tables((uintptr_t)root_table);
+    test_boundaries((uintptr_t)root_table);
+    test_exhaustion((uintptr_t)root_table);
+    return 0;
+}
