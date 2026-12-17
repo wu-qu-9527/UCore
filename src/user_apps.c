@@ -1,3 +1,5 @@
+#include "align.h"
+#include "arch/riscv/sv39.h"
 #include "memory.h"
 #include "user_apps.h"
 #include "user_layout.h"
@@ -13,8 +15,6 @@ enum {
     ELF_MACHINE_RISCV = 243,
     ELF_SEGMENT_LOAD = 1,
     ELF_SEGMENT_RISCV_ATTRIBUTES = 0x70000003,
-    ELF_SEGMENT_EXECUTE = 1,
-    ELF_SEGMENT_READ = 4,
 };
 
 struct elf_header {
@@ -84,34 +84,53 @@ bool user_app_parse(const struct user_app *app, struct user_image *image)
         return false;
     }
 
-    struct elf_program_header load = {0};
+    struct user_image parsed = {.entry = header.entry};
+    uintptr_t next_page = USER_IMAGE_BASE;
+    bool executable_entry = false;
     for (size_t i = 0; i < header.phnum; ++i) {
         memcpy(&segment, elf + header.phoff + i * sizeof(segment), sizeof(segment));
         if (segment.type == ELF_SEGMENT_RISCV_ATTRIBUTES) {
             continue;
         }
-        if (segment.type != ELF_SEGMENT_LOAD || load.type != 0) {
+        if (segment.type != ELF_SEGMENT_LOAD || segment.filesz > segment.memsz ||
+            segment.offset > size || segment.filesz > size - segment.offset) {
             return false;
         }
-        load = segment;
+        /* 链接器可能为没有内容的输出段保留空 PT_LOAD。 */
+        if (segment.memsz == 0) {
+            continue;
+        }
+
+        /* 按虚拟地址升序装载，各段独占整页，禁止同时可写和可执行。 */
+        if (parsed.segment_count == USER_MAX_SEGMENTS ||
+            segment.vaddr < next_page || segment.vaddr >= USER_IMAGE_BASE + USER_IMAGE_SIZE ||
+            segment.memsz > USER_IMAGE_BASE + USER_IMAGE_SIZE - segment.vaddr ||
+            !is_aligned(segment.vaddr, SV39_PAGE_SIZE) ||
+            (segment.flags != USER_READ && segment.flags != (USER_READ | USER_EXECUTE) &&
+             segment.flags != (USER_READ | USER_WRITE))) {
+            return false;
+        }
+        if (segment.align > 1 &&
+            ((segment.align & (segment.align - 1)) != 0 ||
+             segment.vaddr % segment.align != segment.offset % segment.align)) {
+            return false;
+        }
+        next_page = align_up(segment.vaddr + segment.memsz, SV39_PAGE_SIZE);
+        if ((segment.flags & USER_EXECUTE) && header.entry >= segment.vaddr &&
+            header.entry - segment.vaddr < segment.filesz) {
+            executable_entry = true;
+        }
+        parsed.segments[parsed.segment_count++] = (struct user_segment){
+            .vaddr = segment.vaddr,
+            .data = elf + segment.offset,
+            .filesz = segment.filesz,
+            .memsz = segment.memsz,
+            .flags = segment.flags,
+        };
     }
-    if (load.type != ELF_SEGMENT_LOAD ||
-        load.flags != (ELF_SEGMENT_READ | ELF_SEGMENT_EXECUTE) ||
-        load.vaddr != USER_CODE_BASE || load.memsz > USER_CODE_SIZE ||
-        load.filesz > load.memsz || load.offset > size ||
-        load.filesz > size - load.offset ||
-        header.entry < load.vaddr || header.entry - load.vaddr >= load.filesz ||
-        (header.entry & 1) != 0) {
+    if (!executable_entry || (header.entry & 1) != 0) {
         return false;
     }
-
-    /* 所有偏移和长度都通过检查后，才向调用方提供指向段内容的指针。 */
-    *image = (struct user_image){
-        .entry = header.entry,
-        .vaddr = load.vaddr,
-        .data = elf + load.offset,
-        .filesz = load.filesz,
-        .memsz = load.memsz,
-    };
+    *image = parsed;
     return true;
 }

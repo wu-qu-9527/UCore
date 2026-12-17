@@ -3,20 +3,20 @@ ENTRY(user_main)
 
 PHDRS
 {
-    image PT_LOAD FLAGS(5);
+    text PT_LOAD FLAGS(5);
+    rodata PT_LOAD FLAGS(4);
+    data PT_LOAD FLAGS(6);
 }
 
 SECTIONS
 {
-    /* The virtual code window is defined in src/user_layout.h. */
+    /* Keep the image bounds in sync with src/user_layout.h. */
     . = 0x10000;
-    .text : { *(.text .text.*) } :image
-    .rodata : { *(.rodata .rodata.* .srodata .srodata.*) } :image
-
-    ASSERT(. <= 0x14000, "User app exceeds its code window")
-
-    .data : { *(.data .data.* .sdata .sdata.*) } :NONE
-    .bss : { *(.bss .bss.* .sbss .sbss.* COMMON) } :NONE
-    ASSERT(SIZEOF(.data) == 0 && SIZEOF(.bss) == 0,
-           "User apps only support stack and read-only storage")
+    .text : { *(.text .text.*) } :text
+    . = ALIGN(0x1000);
+    .rodata : { *(.rodata .rodata.* .srodata .srodata.*) } :rodata
+    . = ALIGN(0x1000);
+    .data : { *(.data .data.* .sdata .sdata.*) } :data
+    .bss (NOLOAD) : { *(.bss .bss.* .sbss .sbss.* COMMON) } :data
+    ASSERT(. <= 0x20000, "User image exceeds its load window")
 }

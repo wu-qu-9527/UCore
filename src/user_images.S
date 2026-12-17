@@ -7,5 +7,10 @@ user_\name\()_elf_start:
 user_\name\()_elf_end:
     .endm
 
+#ifdef USER_FAULT_TEST
+    embed_app print_a, build/tests/write_rodata.elf
+    embed_app print_b, build/tests/read_guard.elf
+#else
     embed_app print_a, build/usr/print_a.elf
     embed_app print_b, build/usr/print_b.elf
+#endif

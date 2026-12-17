@@ -23,11 +23,11 @@ sequenceDiagram
 
 OpenSBI 将 `mstatus.MPP` 设为 S 态，将 `mepc` 设为内核入口 `_start` 的地址 `0x80200000`，然后执行 `mret`。CPU 根据这两个 CSR 切到 S 态并从 `_start` 取指。此时 `a0` 传入 hart ID，`a1` 传入设备树地址。`_start` 设置内核栈，再调用 `kernel_main()`。 [OpenSBI 的模式切换](https://github.com/riscv-software-src/opensbi/blob/v1.8.1/lib/sbi/sbi_hart.c#L714-L777) · [UCore 启动汇编](../../src/arch/riscv/boot.S) · [OpenSBI 启动与 SBI 调用](02-opensbi-kernel.md)
 
-内核通过 `trap_init()` 将 `sscratch` 清零，将 256 字节对齐的向量表地址与 Vectored 模式位写入 `stvec`，再建立并启用内核的 Sv39 页表。每个 App 的根页表将代码和常量从虚拟地址 `0x10000` 起映射为 `R+X+U`，将自己的栈页从 `0x14000` 起映射为 `R+W+U`。各页表共享 `U` 位为零的内核映射，供 S 态访问代码和栈的后备内存，也保证用户态进入 trap 时可以直接执行内核代码并切换到内核栈。 [Trap 初始化](../../src/arch/riscv/trap.c) · [Sv39 页表实现](../../src/arch/riscv/sv39.c) · [用户区域布局](../../src/user_layout.h)
+内核通过 `trap_init()` 将 `sscratch` 清零，将 256 字节对齐的向量表地址与 Vectored 模式位写入 `stvec`，再建立并启用内核的 Sv39 页表。每个 App 的根页表从虚拟地址 `0x10000` 起分别映射代码（`R+X+U`）、常量（`R+U`）和可写数据（`R+W+U`）。栈页从 `0x3ffff000` 起映射为 `R+W+U`。各页表共享 `U` 位为零的内核映射，供 S 态访问代码和栈的后备内存，也保证用户态进入 trap 时可以直接执行内核代码并切换到内核栈。 [Trap 初始化](../../src/arch/riscv/trap.c) · [Sv39 页表实现](../../src/arch/riscv/sv39.c) · [用户区域布局](../../src/user_layout.h)
 
 ## 内核从 S 态进入 U 态
 
-SCons 将 `usr/` 中的两个 App 分别链接为 `build/usr/print_a.elf` 和 `build/usr/print_b.elf`，入口均为各自的 `user_main`。内核镜像内嵌这两份 ELF，每个 ELF 含一个只读可执行的 `PT_LOAD` 段。App 的局部可写数据使用用户栈。 [App 链接脚本](../../usr/app.ld) · [ELF 装载代码](../../src/user_apps.c)
+SCons 将 `usr/` 中的两个 App 分别链接为 `build/usr/print_a.elf` 和 `build/usr/print_b.elf`，入口均为各自的 `user_main`。内核镜像内嵌这两份 ELF，每个示例 ELF 含三个 `PT_LOAD` 段。每个任务有独立的全局变量和用户栈。 [App 链接脚本](../../usr/app.ld) · [ELF 装载代码](../../src/user_apps.c)
 
 启用 Sv39 后，任务管理器先调用 [`user_app_parse()`](../../src/user_apps.c) 校验 ELF，再将解析结果交给 [`address_space_init()`](../../src/address_space.c) 建立独立页表、分配一页用户栈并装入代码。装载完成后，任务管理器执行 `fence.i` 同步指令读取。首次分派时，内核激活任务的页表，将 ELF 头中的 `e_entry` 和当前 App 的栈顶传给 `user_run()`。汇编入口依次做以下准备。
 

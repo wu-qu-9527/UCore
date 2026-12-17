@@ -23,8 +23,8 @@
 task_init_all()
 ├── user_app_parse()                  校验 ELF，取得段内容和入口地址
 ├── address_space_init()
-│   ├── 逐页装载代码
-│   │   ├── page_alloc()              分配已清零的代码页并记录归属
+│   ├── 按段逐页装载映像
+│   │   ├── page_alloc()              分配已清零的映像页并记录归属
 │   │   ├── sv39_map()                映射当前页，内部调用 sv39_flush()
 │   │   └── memcpy()                  复制当前页中的文件内容（若有）
 │   ├── page_alloc()                  分配已清零的用户栈页

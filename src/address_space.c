@@ -1,17 +1,59 @@
 #include "address_space.h"
+#include "align.h"
 #include "memory.h"
 #include "page_pool.h"
 
 _Static_assert(USER_STACK_SIZE == SV39_PAGE_SIZE, "Each user stack must fit one pool page");
-_Static_assert(USER_CODE_BASE % SV39_PAGE_SIZE == 0 && USER_CODE_SIZE % SV39_PAGE_SIZE == 0 &&
+_Static_assert(USER_IMAGE_BASE % SV39_PAGE_SIZE == 0 && USER_IMAGE_SIZE % SV39_PAGE_SIZE == 0 &&
                USER_STACK_BASE % SV39_PAGE_SIZE == 0, "User mappings must be page aligned");
-_Static_assert(USER_CODE_BASE + USER_CODE_SIZE <= USER_STACK_BASE, "User code overlaps stack");
+_Static_assert(USER_IMAGE_BASE + USER_IMAGE_SIZE <= USER_STACK_GUARD, "User image overlaps guard");
+
+static bool load_segment(struct address_space *space, const struct user_segment *segment)
+{
+    /* heap_base 在装载期间也是下一段允许使用的最低页地址。 */
+    if (segment->vaddr < space->heap_base || segment->vaddr >= USER_IMAGE_BASE + USER_IMAGE_SIZE ||
+        segment->memsz == 0 || segment->memsz > USER_IMAGE_BASE + USER_IMAGE_SIZE - segment->vaddr ||
+        segment->filesz > segment->memsz || !is_aligned(segment->vaddr, SV39_PAGE_SIZE)) {
+        return false;
+    }
+    unsigned int flags = PTE_USER | PTE_READ;
+    if (segment->flags == (USER_READ | USER_EXECUTE)) {
+        flags |= PTE_EXECUTE;
+    } else if (segment->flags == (USER_READ | USER_WRITE)) {
+        flags |= PTE_WRITE;
+    } else if (segment->flags != USER_READ) {
+        return false;
+    }
+
+    for (size_t offset = 0; offset < segment->memsz; offset += SV39_PAGE_SIZE) {
+        uintptr_t page = page_alloc();
+        if (page == 0) {
+            return false;
+        }
+        /* 先记录归属，即使映射失败也能回收这一页。 */
+        space->image_pages[space->image_page_count++] = page;
+        if (!sv39_map(space->root, segment->vaddr + offset, page, flags)) {
+            return false;
+        }
+
+        /* 页池已清零，只复制本页内来自文件的字节。 */
+        if (offset < segment->filesz) {
+            size_t bytes = segment->filesz - offset;
+            if (bytes > SV39_PAGE_SIZE) {
+                bytes = SV39_PAGE_SIZE;
+            }
+            memcpy((void *)page, segment->data + offset, bytes);
+        }
+    }
+
+    space->heap_base = align_up(segment->vaddr + segment->memsz, SV39_PAGE_SIZE);
+    return true;
+}
 
 bool address_space_init(struct address_space *space, size_t slot, const struct user_image *image)
 {
-    if (space->root != 0 || image->vaddr != USER_CODE_BASE
-        || image->memsz == 0 || image->filesz > image->memsz
-        || image->memsz > USER_CODE_SIZE) {
+    if (space->root != 0 || image->segment_count == 0
+        || image->segment_count > USER_MAX_SEGMENTS) {
         return false;
     }
 
@@ -23,24 +65,10 @@ bool address_space_init(struct address_space *space, size_t slot, const struct u
     space->root = root;
     space->slot = slot;
 
-    for (size_t offset = 0; offset < image->memsz; offset += SV39_PAGE_SIZE) {
-        uintptr_t page = page_alloc();
-        if (page == 0) {
+    space->heap_base = USER_IMAGE_BASE;
+    for (size_t i = 0; i < image->segment_count; ++i) {
+        if (!load_segment(space, &image->segments[i])) {
             goto fail;
-        }
-        /* 先记录归属，即使映射失败也能回收这一页。 */
-        space->code_pages[space->code_page_count++] = page;
-        if (!sv39_map(root, image->vaddr + offset, page, PTE_USER | PTE_READ | PTE_EXECUTE)) {
-            goto fail;
-        }
-
-        /* 页池已清零，只复制本页内来自文件的字节。 */
-        if (offset < image->filesz) {
-            size_t bytes = image->filesz - offset;
-            if (bytes > SV39_PAGE_SIZE) {
-                bytes = SV39_PAGE_SIZE;
-            }
-            memcpy((void *)page, image->data + offset, bytes);
         }
     }
 
@@ -62,13 +90,13 @@ void address_space_destroy(struct address_space *space)
         return;
     }
 
-    /* 先断开映射并回收私有页表，再归还栈页和代码页，避免旧映射指向已复用的页。 */
+    /* 先断开映射并回收私有页表，再归还栈页和映像页，避免旧映射指向已复用的页。 */
     sv39_unmap_user(space->slot);
     if (space->stack_page != 0) {
         page_free(space->stack_page);
     }
-    for (size_t i = 0; i < space->code_page_count; ++i) {
-        page_free(space->code_pages[i]);
+    for (size_t i = 0; i < space->image_page_count; ++i) {
+        page_free(space->image_pages[i]);
     }
     *space = (struct address_space){0};
 }

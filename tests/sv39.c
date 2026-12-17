@@ -157,11 +157,15 @@ static void test_boot_mappings(void)
 
 static const unsigned char code_bytes[PAGE + 1] = {0x13, [PAGE - 1] = 0xcd, [PAGE] = 0xab};
 static const struct user_image image = {
-    .entry = USER_CODE_BASE,
-    .vaddr = USER_CODE_BASE,
-    .data = code_bytes,
-    .filesz = sizeof(code_bytes),
-    .memsz = 2 * PAGE,
+    .entry = USER_IMAGE_BASE,
+    .segment_count = 1,
+    .segments = {{
+        .vaddr = USER_IMAGE_BASE,
+        .data = code_bytes,
+        .filesz = sizeof(code_bytes),
+        .memsz = 2 * PAGE,
+        .flags = USER_READ | USER_EXECUTE,
+    }},
 };
 
 static void test_address_spaces(uintptr_t data)
@@ -170,24 +174,24 @@ static void test_address_spaces(uintptr_t data)
     struct address_space other = {0};
     size_t before = page_pool_available();
     struct user_image invalid = image;
-    invalid.vaddr++;
+    invalid.segments[0].vaddr++;
     assert(!address_space_init(&space, 0, &invalid));
     assert(space.root == 0 && page_pool_available() == before);
     assert(address_space_init(&space, 0, &image));
     uintptr_t user = space.root;
     uintptr_t stack = space.stack_page;
     assert(user != 0 && stack != 0);
-    /* 首次分配时，两张代码页之间隔着一张 0 级页表。 */
-    assert(space.code_page_count == 2 && page_pool_available() == before - 4);
-    assert(space.code_pages[1] != space.code_pages[0] + PAGE);
-    for (size_t i = 0; i < space.code_page_count; ++i) {
-        uint64_t entry = entry_at(user, USER_CODE_BASE + i * PAGE, 0);
-        assert(((entry >> 10) << 12) == space.code_pages[i]);
+    /* 首次分配时，两张映像页之间隔着一张 0 级页表。 */
+    assert(space.image_page_count == 2 && page_pool_available() == before - 5);
+    assert(space.image_pages[1] != space.image_pages[0] + PAGE);
+    for (size_t i = 0; i < space.image_page_count; ++i) {
+        uint64_t entry = entry_at(user, USER_IMAGE_BASE + i * PAGE, 0);
+        assert(((entry >> 10) << 12) == space.image_pages[i]);
         assert((entry & 31) == (RX | PTE_USER | 1));
-        const unsigned char *page = (const unsigned char *)space.code_pages[i];
+        const unsigned char *page = (const unsigned char *)space.image_pages[i];
         for (size_t j = 0; j < PAGE; ++j) {
             size_t offset = i * PAGE + j;
-            assert(page[j] == (offset < image.filesz ? code_bytes[offset] : 0));
+            assert(page[j] == (offset < image.segments[0].filesz ? code_bytes[offset] : 0));
         }
     }
     assert((entry_at(user, USER_STACK_BASE, 0) & 31) == (RW | PTE_USER | 1));
@@ -199,7 +203,7 @@ static void test_address_spaces(uintptr_t data)
     address_space_destroy(&other);
     assert(address_space_init(&other, 1, &image));
     assert(other.root != user && other.stack_page != stack);
-    assert(other.code_pages[0] != space.code_pages[0]);
+    assert(other.image_pages[0] != space.image_pages[0]);
     assert(!sv39_unmap(user, 0x40200000));
     assert(!sv39_map(user, 0x40203000, stack, RW | PTE_USER));
     assert(sv39_map_range(user, MEGA, data, MEGA, RW | PTE_USER));
@@ -207,18 +211,18 @@ static void test_address_spaces(uintptr_t data)
     assert(sv39_map(user, 0, stack, RW | PTE_USER));
 
     address_space_destroy(&space);
-    assert(space.root == 0 && space.stack_page == 0 && space.code_page_count == 0);
+    assert(space.root == 0 && space.stack_page == 0 && space.image_page_count == 0);
     assert(entry_at(user, USER_STACK_BASE, 2) == 0);
     assert(!sv39_map(user, 0, stack, RW | PTE_USER));
     /* 同一槽装入更短的程序时，上一份代码不能残留在可读的窗口中。 */
     struct user_image shorter = image;
-    shorter.filesz = shorter.memsz = 4;
+    shorter.segments[0].filesz = shorter.segments[0].memsz = 4;
     assert(address_space_init(&space, 0, &shorter));
     assert(space.root == user);
-    assert(space.code_page_count == 1);
-    const unsigned char *code = (const unsigned char *)space.code_pages[0];
+    assert(space.image_page_count == 1);
+    const unsigned char *code = (const unsigned char *)space.image_pages[0];
     assert(code[0] == 0x13 && code[PAGE - 1] == 0);
-    assert(entry_at(user, USER_CODE_BASE + PAGE, 0) == 0);
+    assert(entry_at(user, USER_IMAGE_BASE + PAGE, 0) == 0);
     assert(entry_at(user, MEGA, 1) == 0 && entry_at(user, 0, 0) == 0);
     address_space_destroy(&space);
     address_space_destroy(&space);
@@ -232,68 +236,104 @@ static void test_address_spaces(uintptr_t data)
 
 static void test_code_sizes(void)
 {
-    const size_t sizes[] = {1, PAGE, PAGE + 1, USER_CODE_SIZE};
-    const size_t counts[] = {1, 1, 2, 4};
+    const size_t sizes[] = {1, PAGE, PAGE + 1, 4 * PAGE, USER_IMAGE_SIZE};
+    const size_t counts[] = {1, 1, 2, 4, USER_IMAGE_SIZE / PAGE};
     size_t before = page_pool_available();
     struct address_space space = {0};
-    struct user_image segment = image;
-    segment.filesz = 1;
+    struct user_image sized = image;
+    struct user_segment *segment = &sized.segments[0];
+    segment->filesz = 1;
     for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); ++i) {
-        segment.memsz = sizes[i];
-        assert(address_space_init(&space, 0, &segment));
-        assert(space.code_page_count == counts[i]);
-        for (size_t j = 0; j < USER_CODE_SIZE / PAGE; ++j) {
-            uint64_t entry = entry_at(space.root, USER_CODE_BASE + j * PAGE, 0);
+        segment->memsz = sizes[i];
+        assert(address_space_init(&space, 0, &sized));
+        assert(space.image_page_count == counts[i]);
+        for (size_t j = 0; j < USER_IMAGE_SIZE / PAGE; ++j) {
+            uint64_t entry = entry_at(space.root, USER_IMAGE_BASE + j * PAGE, 0);
             if (j < counts[i]) {
-                assert(((entry >> 10) << 12) == space.code_pages[j]);
-                const unsigned char *page = (const unsigned char *)space.code_pages[j];
+                assert(((entry >> 10) << 12) == space.image_pages[j]);
+                const unsigned char *page = (const unsigned char *)space.image_pages[j];
                 assert(page[0] == (j == 0 ? code_bytes[0] : 0));
             } else {
-                assert(entry == 0 && space.code_pages[j] == 0);
+                assert(entry == 0 && space.image_pages[j] == 0);
             }
         }
         address_space_destroy(&space);
         assert(page_pool_available() == before);
     }
 
-    segment.memsz = USER_CODE_SIZE + 1;
-    assert(!address_space_init(&space, 0, &segment));
-    segment.memsz = 1;
-    segment.filesz = 2;
-    assert(!address_space_init(&space, 0, &segment));
-    segment.memsz = segment.filesz = 0;
-    assert(!address_space_init(&space, 0, &segment));
+    segment->memsz = USER_IMAGE_SIZE + 1;
+    assert(!address_space_init(&space, 0, &sized));
+    segment->memsz = 1;
+    segment->filesz = 2;
+    assert(!address_space_init(&space, 0, &sized));
+    segment->memsz = segment->filesz = 0;
+    assert(!address_space_init(&space, 0, &sized));
     assert(space.root == 0 && page_pool_available() == before);
 }
 
-/* 调用时只剩四页，返回时恢复原有可用页数。 */
+static void test_segments(void)
+{
+    struct address_space space = {0};
+    size_t before = page_pool_available();
+    struct user_image multi = image;
+    multi.segment_count = 3;
+    multi.segments[1] = (struct user_segment){
+        .vaddr = USER_IMAGE_BASE + 3 * PAGE, .data = code_bytes,
+        .filesz = 1, .memsz = 1, .flags = USER_READ,
+    };
+    multi.segments[2] = (struct user_segment){
+        .vaddr = USER_IMAGE_BASE + 4 * PAGE, .data = code_bytes,
+        .filesz = 1, .memsz = PAGE + 1, .flags = USER_READ | USER_WRITE,
+    };
+    assert(address_space_init(&space, 0, &multi));
+    assert(space.image_page_count == 5 && space.heap_base == USER_IMAGE_BASE + 6 * PAGE);
+    assert(entry_at(space.root, 0, 0) == 0);
+    assert(entry_at(space.root, USER_IMAGE_BASE + 2 * PAGE, 0) == 0);
+    assert(entry_at(space.root, space.heap_base, 0) == 0);
+    assert(entry_at(space.root, USER_STACK_GUARD, 0) == 0);
+    assert((entry_at(space.root, multi.segments[1].vaddr, 0) & 31) == (PTE_READ | PTE_USER | 1));
+    for (size_t i = 0; i < 2; ++i) {
+        uint64_t entry = entry_at(space.root, multi.segments[2].vaddr + i * PAGE, 0);
+        assert((entry & 31) == (RW | PTE_USER | 1));
+        const unsigned char *page = (const unsigned char *)((entry >> 10) << 12);
+        for (size_t j = 0; j < PAGE; ++j) {
+            assert(page[j] == (i == 0 && j == 0 ? code_bytes[0] : 0));
+        }
+    }
+    address_space_destroy(&space);
+    multi.segments[2].vaddr = multi.segments[1].vaddr;
+    assert(!address_space_init(&space, 0, &multi));
+    assert(page_pool_available() == before && space.root == 0);
+}
+
+/* 两页映像、一页栈和两张 0 级页表。逐一模拟分配失败。 */
 static void test_address_space_exhaustion(void)
 {
-    uintptr_t held[4];
-    for (size_t i = 0; i < 4; ++i) {
+    uintptr_t held[5];
+    for (size_t i = 0; i < 5; ++i) {
         held[i] = page_alloc();
         assert(held[i] != 0);
     }
-    /* 依次在首张代码页、0 级页表、第二张代码页和栈页分配时失败。 */
     struct address_space space = {0};
-    for (size_t i = 0; i < 4; ++i) {
+    for (size_t i = 0; i < 5; ++i) {
         assert(!address_space_init(&space, 0, &image));
-        assert(space.root == 0 && space.code_page_count == 0 && space.stack_page == 0);
+        assert(space.root == 0 && space.image_page_count == 0 && space.stack_page == 0);
         assert(page_pool_available() == i);
         assert(page_free(held[i]));
     }
     assert(address_space_init(&space, 0, &image));
     assert(page_pool_available() == 0);
     address_space_destroy(&space);
-    assert(page_pool_available() == 4);
+    assert(page_pool_available() == 5);
 }
 
 static void test_exhaustion(uintptr_t root)
 {
-    while (page_pool_available() > 4) {
+    while (page_pool_available() > 5) {
         assert(page_alloc() != 0);
     }
     test_address_space_exhaustion();
+    assert(page_alloc() != 0);
 
     /* 跨过 1 GiB 边界，需要两张 1 级表和两张 0 级表。 */
     const uintptr_t va = 7UL * GIGA - PAGE;
@@ -329,6 +369,7 @@ int main(void)
     test_boot_mappings();
     test_address_spaces(data);
     test_code_sizes();
+    test_segments();
     test_ranges((uintptr_t)root_table);
     test_across_tables((uintptr_t)root_table);
     test_boundaries((uintptr_t)root_table);

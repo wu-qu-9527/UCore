@@ -79,10 +79,22 @@ objects = [
     env.Object("build/task.o", "src/task.c"),
     env.Object("build/task_switch.o", f"{riscv_dir}/task_switch.S"),
     memory,
-    embedded_apps,
     env.Object("build/kprintf.o", "src/kprintf.c"),
     *libfdt_objects,
 ]
-kernel = env.Program("build/kernel.elf", objects)
+kernel = env.Program("build/kernel.elf", [*objects, embedded_apps])
 env.Depends(kernel, linker_script)
 Default(kernel, env.CompilationDatabase("build/compile_commands.json"))
+
+# Build the fault probes only when the separate test kernel is requested.
+fault_apps = []
+for name in ("write_rodata", "read_guard"):
+    probe = env.Object(f"build/tests/{name}.o", f"tests/{name}.S")
+    app = app_env.Program(f"build/tests/{name}.elf", probe)
+    app_env.Depends(app, app_linker_script)
+    fault_apps.extend(app)
+fault_images = env.Object("build/tests/user_images.o", "src/user_images.S",
+                          ASPPFLAGS=compile_flags + ["-DUSER_FAULT_TEST"])
+env.Depends(fault_images, fault_apps)
+fault_kernel = env.Program("build/tests/faults.elf", [*objects, fault_images])
+env.Depends(fault_kernel, linker_script)

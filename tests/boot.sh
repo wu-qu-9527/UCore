@@ -77,7 +77,7 @@ if enabled not in lines:
 load_start = lines.index(enabled) + 1
 apps = ("print_a", "print_b")
 for index, name in enumerate(apps, start=load_start):
-    pattern = rf"Loaded user ELF: {name} entry=0x[0-9a-f]+ vaddr=0x10000 filesz=[1-9][0-9]*B memsz=[1-9][0-9]*B"
+    pattern = rf"Loaded user ELF: {name} entry=0x[0-9a-f]+ segments=3 pages=[1-9][0-9]*"
     if index >= len(lines) or not re.fullmatch(pattern, lines[index]):
         fail(f"expected ELF entry and segment details for {name} before scheduling.", result)
 app_lines = lines[load_start + len(apps):]

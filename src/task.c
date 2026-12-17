@@ -71,9 +71,9 @@ static bool task_init_all(void)
             return false;
         }
         riscv_fence_i();
-        kprintf("Loaded user ELF: %s entry=0x%lx vaddr=0x%lx filesz=%luB memsz=%luB\n",
-                app->name, (unsigned long)image.entry, (unsigned long)image.vaddr,
-                (unsigned long)image.filesz, (unsigned long)image.memsz);
+        kprintf("Loaded user ELF: %s entry=0x%lx segments=%lu pages=%lu\n",
+                app->name, (unsigned long)image.entry, (unsigned long)image.segment_count,
+                (unsigned long)task->space.image_page_count);
         task->entry = image.entry;
         task->context.ra = (uintptr_t)task_start;
         task->context.sp = (uintptr_t)(kernel_stacks[i] + TASK_KERNEL_STACK_SIZE);

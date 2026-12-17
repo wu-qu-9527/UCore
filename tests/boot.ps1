@@ -68,7 +68,7 @@ try {
         throw "Boot test failed: expected Sv39 to be active before entering U-mode.`n$guestOutput"
     }
     $appLines = $guestLines | Select-Object -Skip ($enabledIndex + 1) | Where-Object { $_ -ne '' }
-    $loadFields = ' entry=0x[0-9a-f]+ vaddr=0x10000 filesz=[1-9][0-9]*B memsz=[1-9][0-9]*B$'
+    $loadFields = ' entry=0x[0-9a-f]+ segments=3 pages=[1-9][0-9]*$'
     if ($appLines.Count -lt 2 -or $appLines[0] -cnotmatch ('^Loaded user ELF: print_a' + $loadFields) -or
         $appLines[1] -cnotmatch ('^Loaded user ELF: print_b' + $loadFields) -or
         ($appLines | Select-Object -Skip 2 | Where-Object { $_ -clike '*Loaded user ELF:*' })) {
