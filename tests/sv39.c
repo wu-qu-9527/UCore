@@ -155,7 +155,7 @@ static void test_boot_mappings(void)
     assert(!sv39_map(root, pool + PAGE, 0, RW));
 }
 
-static const unsigned char code_bytes[PAGE + 1] = {0x13, [PAGE] = 0xab};
+static const unsigned char code_bytes[PAGE + 1] = {0x13, [PAGE - 1] = 0xcd, [PAGE] = 0xab};
 static const struct user_image image = {
     .entry = USER_CODE_BASE,
     .vaddr = USER_CODE_BASE,
@@ -177,9 +177,19 @@ static void test_address_spaces(uintptr_t data)
     uintptr_t user = space.root;
     uintptr_t stack = space.stack_page;
     assert(user != 0 && stack != 0);
-    const unsigned char *code = (const unsigned char *)((entry_at(user, USER_CODE_BASE, 0) >> 10) << 12);
-    assert(code[0] == 0x13 && code[PAGE] == 0xab && code[PAGE + 1] == 0);
-    assert((entry_at(user, USER_CODE_BASE, 0) & 31) == (RX | PTE_USER | 1));
+    /* 首次分配时，两张代码页之间隔着一张 0 级页表。 */
+    assert(space.code_page_count == 2 && page_pool_available() == before - 4);
+    assert(space.code_pages[1] != space.code_pages[0] + PAGE);
+    for (size_t i = 0; i < space.code_page_count; ++i) {
+        uint64_t entry = entry_at(user, USER_CODE_BASE + i * PAGE, 0);
+        assert(((entry >> 10) << 12) == space.code_pages[i]);
+        assert((entry & 31) == (RX | PTE_USER | 1));
+        const unsigned char *page = (const unsigned char *)space.code_pages[i];
+        for (size_t j = 0; j < PAGE; ++j) {
+            size_t offset = i * PAGE + j;
+            assert(page[j] == (offset < image.filesz ? code_bytes[offset] : 0));
+        }
+    }
     assert((entry_at(user, USER_STACK_BASE, 0) & 31) == (RW | PTE_USER | 1));
     assert(((entry_at(user, USER_STACK_BASE, 0) >> 10) << 12) == stack);
 
@@ -189,6 +199,7 @@ static void test_address_spaces(uintptr_t data)
     address_space_destroy(&other);
     assert(address_space_init(&other, 1, &image));
     assert(other.root != user && other.stack_page != stack);
+    assert(other.code_pages[0] != space.code_pages[0]);
     assert(!sv39_unmap(user, 0x40200000));
     assert(!sv39_map(user, 0x40203000, stack, RW | PTE_USER));
     assert(sv39_map_range(user, MEGA, data, MEGA, RW | PTE_USER));
@@ -196,7 +207,7 @@ static void test_address_spaces(uintptr_t data)
     assert(sv39_map(user, 0, stack, RW | PTE_USER));
 
     address_space_destroy(&space);
-    assert(space.root == 0 && space.stack_page == 0);
+    assert(space.root == 0 && space.stack_page == 0 && space.code_page_count == 0);
     assert(entry_at(user, USER_STACK_BASE, 2) == 0);
     assert(!sv39_map(user, 0, stack, RW | PTE_USER));
     /* 同一槽装入更短的程序时，上一份代码不能残留在可读的窗口中。 */
@@ -204,7 +215,10 @@ static void test_address_spaces(uintptr_t data)
     shorter.filesz = shorter.memsz = 4;
     assert(address_space_init(&space, 0, &shorter));
     assert(space.root == user);
-    assert(code[0] == 0x13 && code[PAGE] == 0);
+    assert(space.code_page_count == 1);
+    const unsigned char *code = (const unsigned char *)space.code_pages[0];
+    assert(code[0] == 0x13 && code[PAGE - 1] == 0);
+    assert(entry_at(user, USER_CODE_BASE + PAGE, 0) == 0);
     assert(entry_at(user, MEGA, 1) == 0 && entry_at(user, 0, 0) == 0);
     address_space_destroy(&space);
     address_space_destroy(&space);
@@ -216,27 +230,62 @@ static void test_address_spaces(uintptr_t data)
     }
 }
 
+static void test_code_sizes(void)
+{
+    const size_t sizes[] = {1, PAGE, PAGE + 1, USER_CODE_SIZE};
+    const size_t counts[] = {1, 1, 2, 4};
+    size_t before = page_pool_available();
+    struct address_space space = {0};
+    struct user_image segment = image;
+    segment.filesz = 1;
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); ++i) {
+        segment.memsz = sizes[i];
+        assert(address_space_init(&space, 0, &segment));
+        assert(space.code_page_count == counts[i]);
+        for (size_t j = 0; j < USER_CODE_SIZE / PAGE; ++j) {
+            uint64_t entry = entry_at(space.root, USER_CODE_BASE + j * PAGE, 0);
+            if (j < counts[i]) {
+                assert(((entry >> 10) << 12) == space.code_pages[j]);
+                const unsigned char *page = (const unsigned char *)space.code_pages[j];
+                assert(page[0] == (j == 0 ? code_bytes[0] : 0));
+            } else {
+                assert(entry == 0 && space.code_pages[j] == 0);
+            }
+        }
+        address_space_destroy(&space);
+        assert(page_pool_available() == before);
+    }
+
+    segment.memsz = USER_CODE_SIZE + 1;
+    assert(!address_space_init(&space, 0, &segment));
+    segment.memsz = 1;
+    segment.filesz = 2;
+    assert(!address_space_init(&space, 0, &segment));
+    segment.memsz = segment.filesz = 0;
+    assert(!address_space_init(&space, 0, &segment));
+    assert(space.root == 0 && page_pool_available() == before);
+}
+
 /* 调用时只剩四页，返回时恢复原有可用页数。 */
 static void test_address_space_exhaustion(void)
 {
-    /* 当前代码和栈共用一张 0 级表。只剩一页时，代码映射成功后栈分配失败。 */
     uintptr_t held[4];
     for (size_t i = 0; i < 4; ++i) {
         held[i] = page_alloc();
         assert(held[i] != 0);
     }
+    /* 依次在首张代码页、0 级页表、第二张代码页和栈页分配时失败。 */
     struct address_space space = {0};
-    assert(!address_space_init(&space, 0, &image));
-    assert(space.root == 0 && page_pool_available() == 0);
-    assert(page_free(held[0]));
-    assert(!address_space_init(&space, 0, &image));
-    assert(space.root == 0 && page_pool_available() == 1);
-    assert(page_free(held[1]));
+    for (size_t i = 0; i < 4; ++i) {
+        assert(!address_space_init(&space, 0, &image));
+        assert(space.root == 0 && space.code_page_count == 0 && space.stack_page == 0);
+        assert(page_pool_available() == i);
+        assert(page_free(held[i]));
+    }
     assert(address_space_init(&space, 0, &image));
     assert(page_pool_available() == 0);
     address_space_destroy(&space);
-    assert(page_pool_available() == 2);
-    assert(page_free(held[2]) && page_free(held[3]));
+    assert(page_pool_available() == 4);
 }
 
 static void test_exhaustion(uintptr_t root)
@@ -279,6 +328,7 @@ int main(void)
     }
     test_boot_mappings();
     test_address_spaces(data);
+    test_code_sizes();
     test_ranges((uintptr_t)root_table);
     test_across_tables((uintptr_t)root_table);
     test_boundaries((uintptr_t)root_table);

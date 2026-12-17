@@ -1,7 +1,9 @@
 #ifndef UCORE_ADDRESS_SPACE_H
 #define UCORE_ADDRESS_SPACE_H
 
+#include "arch/riscv/sv39.h"
 #include "user_apps.h"
+#include "user_layout.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -10,12 +12,15 @@
 struct address_space {
     uintptr_t root;
     size_t slot;
+    /* 按虚拟地址递增记录已分配的代码页，物理地址可以不连续。 */
+    uintptr_t code_pages[USER_CODE_SIZE / SV39_PAGE_SIZE];
+    size_t code_page_count;
     uintptr_t stack_page;
 };
 
 /*
  * 首次使用前将 space 清零。image 由 user_app_parse 校验并提供。
- * 成功后地址空间持有该槽的私有页表和一页用户栈。失败时仅回收本次申请的资源。
+ * 成功后地址空间持有该槽的私有页表、代码页和一页用户栈。失败时仅回收本次申请的资源。
  */
 bool address_space_init(struct address_space *space, size_t slot, const struct user_image *image);
 

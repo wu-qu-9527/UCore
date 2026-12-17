@@ -23,15 +23,17 @@
 task_init_all()
 ├── user_app_parse()                  校验 ELF，取得段内容和入口地址
 ├── address_space_init()
-│   ├── sv39_map_range()              映射代码窗口，末尾调用 sv39_flush()
+│   ├── 逐页装载代码
+│   │   ├── page_alloc()              分配已清零的代码页并记录归属
+│   │   ├── sv39_map()                映射当前页，内部调用 sv39_flush()
+│   │   └── memcpy()                  复制当前页中的文件内容（若有）
 │   ├── page_alloc()                  分配已清零的用户栈页
-│   ├── sv39_map()                    映射栈页，内部也会调用 sv39_flush()
-│   └── memcpy() 和 memset()          写入指令，清零窗口剩余部分
+│   └── sv39_map()                    映射栈页，内部也会调用 sv39_flush()
 ├── riscv_fence_i()                   同步刚写入的指令
 └── 标记 TASK_READY                   允许调度器选择该任务
 ```
 
-[建立映射](../../src/arch/riscv/sv39.c)时同步的是页表。此时 [`address_space_init()`](../../src/address_space.c) 还没有复制 ELF 中的指令。复制完成后，[`riscv_fence_i()`](../../src/arch/riscv/fence.h) 才让后续取指看到这些写入。
+[建立映射](../../src/arch/riscv/sv39.c)时同步的是页表。每个代码页映射成功后，[`address_space_init()`](../../src/address_space.c) 才向该页复制指令。复制完成后，[`riscv_fence_i()`](../../src/arch/riscv/fence.h) 才让后续取指看到这些写入。
 
 ## 任务切换时需要再次同步吗？
 

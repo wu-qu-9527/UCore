@@ -24,11 +24,11 @@ SCons 分别生成 `build/usr/print_a.elf` 和 `build/usr/print_b.elf`。每次�
 
 [`user_app_parse()`](../../src/user_apps.c) 先校验 ELF64 小端格式、RISC-V 架构、可执行文件类型和程序头表边界，再查找唯一的只读可执行 `PT_LOAD`。它确认文件偏移和大小处于文件范围内，段能放进用户代码窗口，而且 `e_entry` 指向该段中来自文件的字节。解析结果 [`struct user_image`](../../src/user_apps.h) 的 `data` 指向内嵌 ELF 中偏移为 `p_offset` 的位置。此时尚未为该任务创建页表或分配栈页。 [ELF 字段说明](01-elf-format.md)
 
-解析成功后，[`address_space_init()`](../../src/address_space.c) 建立下表中的映射，从 `data` 复制 `p_filesz` 字节到静态代码区。段内从 `p_filesz` 到 `p_memsz` 的部分需要补零。当前整个 16 KiB 窗口都能被用户读取，因此连段末到窗口末尾也要清零，避免复用任务槽时读到旧程序的内容。
+解析成功后，[`address_space_init()`](../../src/address_space.c) 按 `p_memsz` 向上取整到 4 KiB，逐页分配并映射代码页。每次分配成功后先将物理地址记入 `code_pages`，再建立映射。这样即使映射失败，销毁地址空间时也能归还该页。内核按页从 `data` 复制共 `p_filesz` 字节，剩余部分保留页池分配时的零值。
 
 | 用户虚拟地址范围 | 页权限 | 内容 |
 | --- | --- | --- |
-| `0x10000`–`0x13fff` | `R+X+U` | App 指令和只读常量 |
+| `0x10000`–`0x13fff` | `R+X+U` | App 指令和只读常量，仅映射装载段覆盖的页 |
 | `0x14000`–`0x14fff` | `R+W+U` | 当前 App 的栈，初始 `sp` 为 `0x15000` |
 
 每个任务有独立的 Sv39 根页表。两个任务采用上表相同的虚拟地址布局，代码和栈分别映射到各自的物理页。各页表共享仅 S 态可访问的内核映射，内核用其中的可写映射装载代码并清零用户栈。当前格式支持一个只读可执行装载段和独立用户栈，链接脚本会拒绝非空的 `.data` 与 `.bss`。 [地址常量](../../src/user_layout.h) · [用户地址空间](../../src/address_space.c) · [App 链接约束](../../usr/app.ld)
@@ -51,7 +51,7 @@ SCons 分别生成 `build/usr/print_a.elf` 和 `build/usr/print_b.elf`。每次�
 Loaded user ELF: print_a entry=0x1014c vaddr=0x10000 filesz=404B memsz=404B
 ```
 
-`vaddr` 是装载段的起始虚拟地址，`entry` 是程序入口。这个例子中，CPU 从段内偏移 `0x14c` 处开始执行。`filesz` 和 `memsz` 分别是该段在文件和内存中的字节数。两者都为 404 字节，对应 `readelf` 输出中的 `0x194`，与当前映射的 16 KiB 代码窗口大小不同。
+`vaddr` 是装载段的起始虚拟地址，`entry` 是程序入口。这个例子中，CPU 从段内偏移 `0x14c` 处开始执行。`filesz` 和 `memsz` 分别是该段在文件和内存中的字节数。两者都为 404 字节，对应 `readelf` 输出中的 `0x194`，因此只映射一页代码，窗口内剩余三页未映射。
 
 在项目根目录构建并检查 ELF 头、程序头和入口符号。两个文件各自的 `Entry point address` 应与同一文件内 `user_main` 的地址一致。两个 App 在相同的虚拟栈地址写入不同的字节，运行期间反复读回校验。冒烟测试使用 QEMU 虚拟指令计时，核对每个 ELF 装载一次、两个字符各出现 10000 次，以及两个任务经过抢占并恢复后以状态 0 退出。
 
