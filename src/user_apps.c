@@ -4,49 +4,17 @@
 #include "user_apps.h"
 #include "user_layout.h"
 
+#include "elf.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
 enum {
-    ELF_CLASS_64 = 2,
-    ELF_DATA_LITTLE_ENDIAN = 1,
-    ELF_VERSION_CURRENT = 1,
-    ELF_TYPE_EXEC = 2,
-    ELF_MACHINE_RISCV = 243,
-    ELF_SEGMENT_LOAD = 1,
     ELF_SEGMENT_RISCV_ATTRIBUTES = 0x70000003,
 };
 
-struct elf_header {
-    unsigned char ident[16];
-    uint16_t type;
-    uint16_t machine;
-    uint32_t version;
-    uint64_t entry;
-    uint64_t phoff;
-    uint64_t shoff;
-    uint32_t flags;
-    uint16_t ehsize;
-    uint16_t phentsize;
-    uint16_t phnum;
-    uint16_t shentsize;
-    uint16_t shnum;
-    uint16_t shstrndx;
-};
-
-struct elf_program_header {
-    uint32_t type;
-    uint32_t flags;
-    uint64_t offset;
-    uint64_t vaddr;
-    uint64_t paddr;
-    uint64_t filesz;
-    uint64_t memsz;
-    uint64_t align;
-};
-
-_Static_assert(sizeof(struct elf_header) == 64, "Invalid ELF64 header layout");
-_Static_assert(sizeof(struct elf_program_header) == 56, "Invalid ELF64 program header layout");
+_Static_assert(sizeof(Elf64_Ehdr) == 64, "Invalid ELF64 header layout");
+_Static_assert(sizeof(Elf64_Phdr) == 56, "Invalid ELF64 program header layout");
 
 extern const unsigned char user_print_a_elf_start[], user_print_a_elf_end[];
 extern const unsigned char user_print_b_elf_start[], user_print_b_elf_end[];
@@ -66,69 +34,68 @@ bool user_app_parse(const struct user_app *app, struct user_image *image)
         return false;
     }
     size_t size = (uintptr_t)app->end - (uintptr_t)elf;
-    static const unsigned char elf_magic[] = {0x7f, 'E', 'L', 'F'};
-    struct elf_header header;
-    struct elf_program_header segment;
+    Elf64_Ehdr header;
+    Elf64_Phdr segment;
 
     if (size < sizeof(header)) {
         return false;
     }
     memcpy(&header, elf, sizeof(header));
-    if (memcmp(header.ident, elf_magic, sizeof(elf_magic)) != 0 ||
-        header.ident[4] != ELF_CLASS_64 || header.ident[5] != ELF_DATA_LITTLE_ENDIAN ||
-        header.ident[6] != ELF_VERSION_CURRENT || header.version != ELF_VERSION_CURRENT ||
-        header.type != ELF_TYPE_EXEC || header.machine != ELF_MACHINE_RISCV ||
-        header.ehsize != sizeof(header) || header.phentsize != sizeof(segment) ||
-        header.phoff < sizeof(header) || header.phoff > size ||
-        header.phnum > (size - header.phoff) / sizeof(segment)) {
+    if (memcmp(header.e_ident, ELFMAG, SELFMAG) != 0 ||
+        header.e_ident[EI_CLASS] != ELFCLASS64 || header.e_ident[EI_DATA] != ELFDATA2LSB ||
+        header.e_ident[EI_VERSION] != EV_CURRENT || header.e_version != EV_CURRENT ||
+        header.e_type != ET_EXEC || header.e_machine != EM_RISCV ||
+        header.e_ehsize != sizeof(header) || header.e_phentsize != sizeof(segment) ||
+        header.e_phoff < sizeof(header) || header.e_phoff > size ||
+        header.e_phnum > (size - header.e_phoff) / sizeof(segment)) {
         return false;
     }
 
-    struct user_image parsed = {.entry = header.entry};
+    struct user_image parsed = {.entry = header.e_entry};
     uintptr_t next_page = USER_IMAGE_BASE;
     bool executable_entry = false;
-    for (size_t i = 0; i < header.phnum; ++i) {
-        memcpy(&segment, elf + header.phoff + i * sizeof(segment), sizeof(segment));
-        if (segment.type == ELF_SEGMENT_RISCV_ATTRIBUTES) {
+    for (size_t i = 0; i < header.e_phnum; ++i) {
+        memcpy(&segment, elf + header.e_phoff + i * sizeof(segment), sizeof(segment));
+        if (segment.p_type == ELF_SEGMENT_RISCV_ATTRIBUTES) {
             continue;
         }
-        if (segment.type != ELF_SEGMENT_LOAD || segment.filesz > segment.memsz ||
-            segment.offset > size || segment.filesz > size - segment.offset) {
+        if (segment.p_type != PT_LOAD || segment.p_filesz > segment.p_memsz ||
+            segment.p_offset > size || segment.p_filesz > size - segment.p_offset) {
             return false;
         }
         /* 链接器可能为没有内容的输出段保留空 PT_LOAD。 */
-        if (segment.memsz == 0) {
+        if (segment.p_memsz == 0) {
             continue;
         }
 
         /* 按虚拟地址升序装载，各段独占整页，禁止同时可写和可执行。 */
         if (parsed.segment_count == USER_MAX_SEGMENTS ||
-            segment.vaddr < next_page || segment.vaddr >= USER_IMAGE_BASE + USER_IMAGE_SIZE ||
-            segment.memsz > USER_IMAGE_BASE + USER_IMAGE_SIZE - segment.vaddr ||
-            !is_aligned(segment.vaddr, SV39_PAGE_SIZE) ||
-            (segment.flags != USER_READ && segment.flags != (USER_READ | USER_EXECUTE) &&
-             segment.flags != (USER_READ | USER_WRITE))) {
+            segment.p_vaddr < next_page || segment.p_vaddr >= USER_IMAGE_BASE + USER_IMAGE_SIZE ||
+            segment.p_memsz > USER_IMAGE_BASE + USER_IMAGE_SIZE - segment.p_vaddr ||
+            !is_aligned(segment.p_vaddr, SV39_PAGE_SIZE) ||
+            (segment.p_flags != PF_R && segment.p_flags != (PF_R | PF_X) &&
+             segment.p_flags != (PF_R | PF_W))) {
             return false;
         }
-        if (segment.align > 1 &&
-            ((segment.align & (segment.align - 1)) != 0 ||
-             segment.vaddr % segment.align != segment.offset % segment.align)) {
+        if (segment.p_align > 1 &&
+            ((segment.p_align & (segment.p_align - 1)) != 0 ||
+             segment.p_vaddr % segment.p_align != segment.p_offset % segment.p_align)) {
             return false;
         }
-        next_page = align_up(segment.vaddr + segment.memsz, SV39_PAGE_SIZE);
-        if ((segment.flags & USER_EXECUTE) && header.entry >= segment.vaddr &&
-            header.entry - segment.vaddr < segment.filesz) {
+        next_page = align_up(segment.p_vaddr + segment.p_memsz, SV39_PAGE_SIZE);
+        if ((segment.p_flags & PF_X) && header.e_entry >= segment.p_vaddr &&
+            header.e_entry - segment.p_vaddr < segment.p_filesz) {
             executable_entry = true;
         }
         parsed.segments[parsed.segment_count++] = (struct user_segment){
-            .vaddr = segment.vaddr,
-            .data = elf + segment.offset,
-            .filesz = segment.filesz,
-            .memsz = segment.memsz,
-            .flags = segment.flags,
+            .vaddr = segment.p_vaddr,
+            .data = elf + segment.p_offset,
+            .filesz = segment.p_filesz,
+            .memsz = segment.p_memsz,
+            .flags = segment.p_flags,
         };
     }
-    if (!executable_entry || (header.entry & 1) != 0) {
+    if (!executable_entry || (header.e_entry & 1) != 0) {
         return false;
     }
     *image = parsed;
