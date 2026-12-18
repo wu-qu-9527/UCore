@@ -14,6 +14,7 @@ enum {
 
 static _Alignas(PAGE) unsigned char ram[2 * MEGA + PAGE] __attribute__((section(".test_ram")));
 static _Alignas(PAGE) uint64_t root_table[512];
+static _Alignas(PAGE) uint64_t translation_root[512];
 static unsigned int flushes;
 
 void sv39_flush(void)
@@ -134,6 +135,57 @@ static void test_boundaries(uintptr_t root)
     root_table[5] = 0;
 
     assert(sv39_map(root, top, 0, PTE_EXECUTE));
+    assert(sv39_unmap(root, top));
+}
+
+static void assert_translation_failure(uintptr_t root, uintptr_t va)
+{
+    uintptr_t physical = UINTPTR_MAX;
+    unsigned int flags = ~0U;
+    assert(!sv39_translate(root, va, &physical, &flags));
+    assert(physical == UINTPTR_MAX && flags == ~0U);
+}
+
+static void test_translation(void)
+{
+    const uintptr_t root = (uintptr_t)translation_root;
+    const uintptr_t va = 0x12345000;
+    const uintptr_t pa = 0x81234000;
+    uintptr_t physical = 0;
+    unsigned int flags = 0;
+
+    assert_translation_failure(0, va);
+    assert_translation_failure(root + 1, va);
+    assert_translation_failure(1UL << 56, va);
+    assert_translation_failure(root, 1UL << 38);
+    assert_translation_failure(root, va);
+    assert(!sv39_translate(root, va, NULL, &flags));
+    assert(!sv39_translate(root, va, &physical, NULL));
+    assert(physical == 0 && flags == 0);
+
+    assert(sv39_map(root, va, pa, RW | PTE_USER));
+    assert(sv39_translate(root, va + 0xabc, &physical, &flags));
+    assert(physical == pa + 0xabc && flags == (RW | PTE_USER));
+    assert(sv39_translate(root, va, &physical, &flags));
+    assert(physical == pa && flags == (RW | PTE_USER));
+    assert(sv39_unmap(root, va));
+    assert_translation_failure(root, va);
+
+    /* 地址转换本身也支持无 U 位的内核叶子项。 */
+    assert(sv39_map(root, va, pa, PTE_EXECUTE));
+    assert(sv39_translate(root, va + 1, &physical, &flags));
+    assert(physical == pa + 1 && flags == PTE_EXECUTE);
+    assert(sv39_unmap(root, va));
+
+    /* 大页、非规范地址和空表项都不能按 4 KiB 叶子转换。 */
+    translation_root[5] = RW | 1;
+    assert_translation_failure(root, 5UL * GIGA);
+    translation_root[5] = 0;
+
+    const uintptr_t top = UINTPTR_MAX - PAGE + 1;
+    assert(sv39_map(root, top, pa, RX));
+    assert(sv39_translate(root, top + PAGE - 1, &physical, &flags));
+    assert(physical == pa + PAGE - 1 && flags == RX);
     assert(sv39_unmap(root, top));
 }
 
@@ -373,6 +425,7 @@ int main(void)
     test_ranges((uintptr_t)root_table);
     test_across_tables((uintptr_t)root_table);
     test_boundaries((uintptr_t)root_table);
+    test_translation();
     test_exhaustion((uintptr_t)root_table);
     return 0;
 }

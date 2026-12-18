@@ -133,6 +133,36 @@ static bool valid_permissions(unsigned int flags)
     return (flags & (PTE_READ | PTE_EXECUTE)) != 0;
 }
 
+bool sv39_translate(uintptr_t root, uintptr_t va, uintptr_t *physical_address, unsigned int *flags)
+{
+    /* 根页表必须是物理页；Sv39 高、低两个合法半区之间是非规范地址。 */
+    // 0x0000 0003F FFFF FFFF
+    const uintptr_t high_start = ~(VA_HALF_SIZE - 1);
+    if (root == 0 || root >= PA_LIMIT || !is_aligned(root, SV39_PAGE_SIZE) ||
+        (va >= VA_HALF_SIZE && va < high_start) || physical_address == NULL || flags == NULL) {
+        return false;
+    }
+
+    /* 只读查找不分配页表。停在上级、遇到大页或叶子无效时均拒绝转换。 */
+    unsigned int level;
+    uint64_t *entry = sv39_walk(root, va, &level);
+    if (entry == NULL || level != 0 || !(*entry & PTE_VALID)) {
+        return false;
+    }
+
+    /* 对外只暴露 R/W/X/U；W 必须搭配 R，叶子至少要有 R 或 X。 */
+    unsigned int leaf_flags = *entry & (PTE_LEAF | PTE_USER);
+    if (!valid_permissions(leaf_flags)) {
+        return false;
+    }
+
+    /* 叶子的 PPN 给出物理页基址，拼上页内偏移；成功后才写两个输出。 */
+    uintptr_t translated = pte_address(*entry) + (va & (SV39_PAGE_SIZE - 1));
+    *physical_address = translated;
+    *flags = leaf_flags;
+    return true;
+}
+
 /* 先检查整段有无冲突，并统计缺少的页表。不修改页表，也不分配物理页。 */
 static bool can_map_range(uintptr_t root, uintptr_t va, size_t size)
 {

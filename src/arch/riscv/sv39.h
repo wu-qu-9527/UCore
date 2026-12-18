@@ -30,6 +30,13 @@ bool sv39_unmap(uintptr_t root, uintptr_t va);
 bool sv39_map_range(uintptr_t root, uintptr_t va, uintptr_t pa, size_t size, unsigned int flags);
 bool sv39_unmap_range(uintptr_t root, uintptr_t va, size_t size);
 
+/*
+ * 只读转换单个 Sv39 虚拟地址，接受已映射的 4 KiB 叶子项。
+ * 成功时 physical_address 包含页内偏移，flags 只含 PTE_READ/WRITE/EXECUTE/USER。
+ * 失败时两个输出保持不变。调用方须保证查找期间页表不发生变化。
+ */
+bool sv39_translate(uintptr_t root, uintptr_t va, uintptr_t *physical_address, unsigned int *flags);
+
 /* 在 Bare 模式下建立内核镜像和页池的恒等映射。成功返回根页表物理地址，失败返回 0。 */
 uintptr_t sv39_init(void);
 
