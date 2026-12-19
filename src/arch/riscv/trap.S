@@ -92,6 +92,7 @@ supervisor_trap:
     call trap_handle
     bnez a0, .Luser_exit
 
+.Lrestore_frame:
     ld t0, TRAP_SEPC_OFFSET(sp)
     csrw sepc, t0
     ld t0, TRAP_SSTATUS_OFFSET(sp)
@@ -120,6 +121,28 @@ user_run:
     csrrc t0, sstatus, t0
     sd t0, TRAP_SSTATUS_OFFSET(sp)
 
+    # a2 是 user_run 的第三个参数 resume。为空时从 ELF 入口启动新程序。
+    beqz a2, .Lfresh_user
+
+    # 子进程首次运行时，a2 指向任务控制块中的 fork_frame。
+    # task_fork 已复制父进程的用户现场，其中 sepc 已越过 ecall，
+    # 保存的 a0 已改为 0，所以子进程从 fork 返回时读到 0。
+    #
+    # 子进程没有亲自执行这次 ecall。为复用正常的 trap 返回路径，
+    # 在它自己的内核栈上再压入一份用户现场，布局与从 U 态陷入时相同：
+    #   高地址  [user_run 保存的内核现场]  退出时恢复，返回 task_start
+    #   低地址  [复制的用户 trap frame]   <-- 分配后的 sp
+    mv a1, a2
+    addi sp, sp, -TRAP_FRAME_SIZE
+    mv a0, sp
+    li a2, TRAP_FRAME_SIZE
+    call memcpy
+
+    # .Lrestore_frame 将 sp + TRAP_FRAME_SIZE 写入 sscratch，供下次陷入切栈，
+    # 再恢复用户寄存器（包括用户 sp），通过 sret 从 ecall 的下一条指令继续。
+    j .Lrestore_frame
+
+.Lfresh_user:
     csrw sepc, a0
     csrw sscratch, sp
     mv sp, a1

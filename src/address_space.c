@@ -85,6 +85,64 @@ fail:
     return false;
 }
 
+bool address_space_clone(struct address_space *dst, const struct address_space *src)
+{
+    if (dst->root != 0 || src->root == 0) {
+        return false;
+    }
+    dst->slot = sv39_free_slot();
+    dst->root = sv39_init_user(dst->slot);
+    if (dst->root == 0) {
+        return false;
+    }
+
+    /* 装载段之间可以有空洞。只复制实际映射的页，保留每页的原始权限。 */
+    uintptr_t source;
+    unsigned int flags;
+    for (uintptr_t va = USER_IMAGE_BASE; va < src->heap_base; va += SV39_PAGE_SIZE) {
+        if (!sv39_translate(src->root, va, &source, &flags)) {
+            continue;
+        }
+        uintptr_t page = page_alloc();
+        if (page == 0) {
+            goto fail;
+        }
+        dst->image_pages[dst->image_page_count++] = page;
+        if (!sv39_map(dst->root, va, page, flags)) {
+            goto fail;
+        }
+        memcpy((void *)page, (const void *)source, SV39_PAGE_SIZE);
+    }
+    if (dst->image_page_count != src->image_page_count) {
+        goto fail;
+    }
+
+    dst->heap_base = dst->heap_end = src->heap_base;
+    if (address_space_brk(dst, src->heap_end) != src->heap_end) {
+        goto fail;
+    }
+    for (uintptr_t va = src->heap_base; va < src->heap_end; va += SV39_PAGE_SIZE) {
+        uintptr_t target;
+        if (!sv39_translate(src->root, va, &source, &flags) ||
+            !sv39_translate(dst->root, va, &target, &flags)) {
+            goto fail;
+        }
+        memcpy((void *)target, (const void *)source, SV39_PAGE_SIZE);
+    }
+
+    dst->stack_page = page_alloc();
+    if (dst->stack_page == 0 ||
+        !sv39_map(dst->root, USER_STACK_BASE, dst->stack_page, PTE_USER | PTE_READ | PTE_WRITE)) {
+        goto fail;
+    }
+    memcpy((void *)dst->stack_page, (const void *)src->stack_page, SV39_PAGE_SIZE);
+    return true;
+
+fail:
+    address_space_destroy(dst);
+    return false;
+}
+
 uintptr_t address_space_brk(struct address_space *space, uintptr_t requested)
 {
     if (space == NULL || space->root == 0) {

@@ -26,6 +26,9 @@ struct address_space {
  */
 bool address_space_init(struct address_space *space, size_t slot, const struct user_image *image);
 
+/* 为子进程复制装载段、堆和用户栈。dst 须清零，失败时释放本次分配的资源。 */
+bool address_space_clone(struct address_space *dst, const struct address_space *src);
+
 /* 请求新的堆顶，传 0 查询。返回实际堆顶，失败时保持原值。 */
 uintptr_t address_space_brk(struct address_space *space, uintptr_t requested);
 

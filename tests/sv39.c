@@ -362,13 +362,26 @@ static void test_segments(void)
             assert(page[j] == (i == 0 && j == 0 ? code_bytes[0] : 0));
         }
     }
+    struct address_space child = {0};
+    assert(address_space_clone(&child, &space));
+    assert(child.slot != space.slot && child.heap_base == space.heap_base);
+    for (uintptr_t va = USER_IMAGE_BASE; va < space.heap_base; va += PAGE) {
+        uint64_t parent_entry = entry_at(space.root, va, 0);
+        uint64_t child_entry = entry_at(child.root, va, 0);
+        if (parent_entry == 0) {
+            assert(child_entry == 0);
+        } else {
+            assert((child_entry & 0x3ff) == (parent_entry & 0x3ff));
+            assert((child_entry >> 10) != (parent_entry >> 10));
+        }
+    }
+    address_space_destroy(&child);
     address_space_destroy(&space);
     multi.segments[2].vaddr = multi.segments[1].vaddr;
     assert(!address_space_init(&space, 0, &multi));
     assert(page_pool_available() == before && space.root == 0);
 }
 
-/* 两页映像、一页栈和两张 0 级页表。逐一模拟分配失败。 */
 static void test_brk(void)
 {
     size_t before = page_pool_available();
@@ -424,6 +437,37 @@ static void test_brk(void)
     assert(page_pool_available() == before);
 }
 
+static void test_clone_exhaustion(void)
+{
+    struct address_space parent = {0};
+    struct address_space child = {0};
+    assert(address_space_init(&parent, 0, &image));
+    uintptr_t end = parent.heap_base + PAGE + 1;
+    assert(address_space_brk(&parent, end) == end);
+    *(unsigned char *)parent.stack_page = 77;
+
+    /* 两页映像、两页堆、一页栈和两张页表。逐步增加可用页，验证部分分配回滚。 */
+    uintptr_t held[7];
+    for (size_t i = 0; i < 7; ++i) {
+        held[i] = page_alloc();
+        assert(held[i] != 0);
+    }
+    for (size_t i = 0; i < 7; ++i) {
+        assert(!address_space_clone(&child, &parent));
+        assert(child.root == 0 && page_pool_available() == i);
+        assert(parent.heap_end == end && *(unsigned char *)parent.stack_page == 77);
+        assert(sv39_free_slot() == 1);
+        assert(page_free(held[i]));
+    }
+    assert(address_space_clone(&child, &parent));
+    assert(page_pool_available() == 0 && child.heap_end == end);
+    assert(child.stack_page != parent.stack_page && *(unsigned char *)child.stack_page == 77);
+    address_space_destroy(&child);
+    address_space_destroy(&parent);
+    assert(page_pool_available() == 14);
+}
+
+/* 两页映像、一页栈和两张 0 级页表。逐一模拟分配失败。 */
 static void test_address_space_exhaustion(void)
 {
     uintptr_t held[5];
@@ -446,6 +490,10 @@ static void test_address_space_exhaustion(void)
 
 static void test_exhaustion(uintptr_t root)
 {
+    while (page_pool_available() > 14) {
+        assert(page_alloc() != 0);
+    }
+    test_clone_exhaustion();
     while (page_pool_available() > 5) {
         assert(page_alloc() != 0);
     }

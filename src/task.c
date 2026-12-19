@@ -1,15 +1,19 @@
 #include "address_space.h"
 #include "arch/riscv/fence.h"
+#include "arch/riscv/sbi.h"
 #include "arch/riscv/sv39.h"
 #include "arch/riscv/task_context.h"
 #include "arch/riscv/timer.h"
 #include "arch/riscv/trap.h"
+#include "arch/riscv/trap_frame.h"
 #include "kmalloc.h"
 #include "kprintf.h"
 #include "list.h"
+#include "memory.h"
 #include "task.h"
 #include "user_apps.h"
 #include "user_layout.h"
+#include "user_memory.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -18,6 +22,7 @@ enum task_state {
     TASK_READY,
     TASK_RUNNING,
     TASK_SLEEPING,
+    TASK_WAITING,
     TASK_EXITED,
 };
 
@@ -27,6 +32,10 @@ enum {
 
 struct task {
     struct list_head link;
+    struct task *parent;
+    struct task *waiting_for;
+    struct trap_frame fork_frame;
+    size_t index;
     unsigned long pid;
     const char *name;
     unsigned char *kernel_stack;
@@ -41,6 +50,8 @@ struct task {
 /* 运行中的任务不在队列中。就绪队列按 FIFO 轮转，睡眠队列按唤醒时间升序排列。 */
 static LIST_HEAD(ready);
 static LIST_HEAD(sleeping);
+/* 包含阻塞和已退出待回收的任务。进程表索引、PID、页表槽位互相独立。 */
+static struct task *tasks[USER_TASK_LIMIT];
 static unsigned long next_pid = 1;
 static struct task_context manager_context;
 static struct task *running_task;
@@ -53,7 +64,8 @@ struct address_space *task_current_space(void)
 static _Noreturn void task_start(void)
 {
     struct task *task = running_task;
-    task->exit_status = user_run(task->entry, USER_STACK_TOP);
+    const struct trap_frame *resume = task->fork_frame.sepc ? &task->fork_frame : NULL;
+    task->exit_status = user_run(task->entry, USER_STACK_TOP, resume);
     task->state = TASK_EXITED;
     task_switch(&task->context, &manager_context);
 
@@ -92,46 +104,202 @@ long task_sleep(uint64_t seconds)
     return 0;
 }
 
-/* 仅在任务未运行且已切回内核页表时回收。 */
-static void task_destroy(struct task *task)
+/* 退出时先归还页表、数据页和内核栈。父进程读取状态后才释放控制块。 */
+static void release_memory(struct task *task)
 {
     address_space_destroy(&task->space);
     kfree(task->kernel_stack);
+    task->kernel_stack = NULL;
+}
+
+static void reap_task(struct task *task)
+{
+    tasks[task->index] = NULL;
     kfree(task);
 }
 
-static bool task_create(const struct user_app *app, size_t slot)
+static struct task *allocate_task(const char *name)
 {
-    struct user_image image;
-    if (!user_app_parse(app, &image)) {
-        kprintf("Failed to parse user ELF: %s\n", app->name);
-        return false;
+    size_t index = 0;
+    while (index < USER_TASK_LIMIT && tasks[index] != NULL) {
+        ++index;
+    }
+    if (index == USER_TASK_LIMIT) {
+        return NULL;
     }
     struct task *task = kmalloc(sizeof(*task));
     if (task == NULL) {
-        kprintf("Failed to allocate task: %s\n", app->name);
-        return false;
+        return NULL;
     }
     *task = (struct task){
+        .index = index,
         .kernel_stack = kmalloc(TASK_KERNEL_STACK_SIZE),
-        .entry = image.entry,
-        .name = app->name,
+        .name = name,
         .state = TASK_READY,
     };
-    if (task->kernel_stack == NULL || !address_space_init(&task->space, slot, &image)) {
-        kprintf("Failed to initialize task: %s\n", app->name);
-        task_destroy(task);
-        return false;
+    if (task->kernel_stack == NULL) {
+        kfree(task);
+        return NULL;
     }
-    riscv_fence_i();
-    task->pid = next_pid++;
     task->context.ra = (uintptr_t)task_start;
     task->context.sp = (uintptr_t)(task->kernel_stack + TASK_KERNEL_STACK_SIZE);
+    return task;
+}
+
+static void start_task(struct task *task)
+{
+    riscv_fence_i();
+    task->pid = next_pid++;
+    tasks[task->index] = task;
     list_add_tail(&task->link, &ready);
+}
+
+static bool task_create(const struct user_app *app)
+{
+    struct user_image image;
+    if (!user_app_parse(app, &image)) {
+        return false;
+    }
+    struct task *task = allocate_task(app->name);
+    if (task == NULL) {
+        return false;
+    }
+    if (!address_space_init(&task->space, sv39_free_slot(), &image)) {
+        release_memory(task);
+        kfree(task);
+        return false;
+    }
+    task->entry = image.entry;
+    start_task(task);
     kprintf("Loaded user ELF: %s entry=0x%lx segments=%lu pages=%lu\n",
             app->name, (unsigned long)image.entry, (unsigned long)image.segment_count,
             (unsigned long)task->space.image_page_count);
     return true;
+}
+
+long task_fork(const struct trap_frame *frame)
+{
+    struct task *child = allocate_task(running_task->name);
+    if (child == NULL) {
+        return -1;
+    }
+    if (!address_space_clone(&child->space, &running_task->space)) {
+        release_memory(child);
+        kfree(child);
+        return -1;
+    }
+    /* trap_handle 已跳过 ecall。父子从同一条指令继续，只有返回值不同。 */
+    child->parent = running_task;
+    child->fork_frame = *frame;
+    child->fork_frame.a0 = 0;
+    start_task(child);
+    return (long)child->pid;
+}
+
+static const struct user_app *find_app(uintptr_t name)
+{
+    /* 按字节读取到结尾，允许字符串恰好结束在页末。 */
+    char buffer[32];
+    for (size_t i = 0; i < sizeof(buffer); ++i) {
+        if (name > UINTPTR_MAX - i ||
+            !copy_from_user(&running_task->space, &buffer[i], name + i, 1)) {
+            return NULL;
+        }
+        if (buffer[i] == 0) {
+            for (size_t j = 0; j < USER_TASK_COUNT; ++j) {
+                if (strlen(user_apps[j].name) == i && memcmp(buffer, user_apps[j].name, i) == 0) {
+                    return &user_apps[j];
+                }
+            }
+            break;
+        }
+    }
+    return NULL;
+}
+
+long task_exec(struct trap_frame *frame, uintptr_t name)
+{
+    const struct user_app *app = find_app(name);
+    struct user_image image;
+    struct address_space replacement = {0};
+    if (app == NULL || !user_app_parse(app, &image) ||
+        !address_space_init(&replacement, sv39_free_slot(), &image)) {
+        return -1;
+    }
+
+    /* 切换后仍在共享的内核栈上。保留 PID 和亲属关系，重置用户寄存器。 */
+    struct task *task = running_task;
+    if (!sv39_enable(replacement.root)) {
+        /* 无法确认当前页表时不能释放它，也不能返回用户态。 */
+        if (!sv39_enable(task->space.root)) {
+            kprintf("Failed to restore address space after exec\n");
+            sbi_shutdown();
+            for (;;) {
+                asm volatile("wfi");
+            }
+        }
+        address_space_destroy(&replacement);
+        return -1;
+    }
+    riscv_fence_i();
+    address_space_destroy(&task->space);
+    task->space = replacement;
+    task->name = app->name;
+    task->entry = image.entry;
+    *frame = (struct trap_frame){
+        .sepc = image.entry,
+        .sp = USER_STACK_TOP,
+        .sstatus = frame->sstatus,
+    };
+    return 0;
+}
+
+long task_waitpid(long pid, uintptr_t status)
+{
+    struct task *parent = running_task;
+    for (size_t i = 0; i < USER_TASK_LIMIT; ++i) {
+        struct task *child = tasks[i];
+        if (child == NULL || child->parent != parent || (long)child->pid != pid) {
+            continue;
+        }
+        if (child->state != TASK_EXITED) {
+            parent->waiting_for = child;
+            parent->state = TASK_WAITING;
+            task_switch(&parent->context, &manager_context);
+        }
+        /* 写回失败时保留退出状态，允许父进程换一个地址重试。 */
+        if (status != 0 && !copy_to_user(&parent->space, status, &child->exit_status,
+                                         sizeof(child->exit_status))) {
+            return -1;
+        }
+        reap_task(child);
+        return pid;
+    }
+    return -1;
+}
+
+static void finish_task(struct task *task)
+{
+    kprintf("U-mode %s exited with status %ld\n", task->name, task->exit_status);
+    release_memory(task);
+    /* 没有 init 进程，孤儿退出时由管理器直接回收。 */
+    for (size_t i = 0; i < USER_TASK_LIMIT; ++i) {
+        struct task *child = tasks[i];
+        if (child != NULL && child->parent == task) {
+            child->parent = NULL;
+            if (child->state == TASK_EXITED) {
+                reap_task(child);
+            }
+        }
+    }
+    struct task *parent = task->parent;
+    if (parent == NULL) {
+        reap_task(task);
+    } else if (parent->waiting_for == task) {
+        parent->waiting_for = NULL;
+        parent->state = TASK_READY;
+        list_add_tail(&parent->link, &ready);
+    }
 }
 
 static void enqueue_sleeping(struct task *task)
@@ -162,19 +330,11 @@ static uint64_t wake_sleepers(void)
     return UINT64_MAX;
 }
 
-static void destroy_queue(struct list_head *queue)
-{
-    while (!list_empty(queue)) {
-        struct task *task = list_entry(queue->next, struct task, link);
-        list_del(&task->link);
-        task_destroy(task);
-    }
-}
-
 void task_manager_run(uintptr_t kernel_root)
 {
     for (size_t i = 0; i < USER_TASK_COUNT; ++i) {
-        if (!task_create(&user_apps[i], i)) {
+        if (!task_create(&user_apps[i])) {
+            kprintf("Failed to create task: %s\n", user_apps[i].name);
             goto cleanup;
         }
     }
@@ -214,11 +374,10 @@ void task_manager_run(uintptr_t kernel_root)
         }
 
         if (task->state == TASK_EXITED) {
-            kprintf("U-mode %s exited with status %ld\n", task->name, task->exit_status);
-            task_destroy(task);
+            finish_task(task);
         } else if (task->state == TASK_SLEEPING) {
             enqueue_sleeping(task);
-        } else {
+        } else if (task->state == TASK_READY) {
             /* 若本次抢占由睡眠到期触发，唤醒的任务要排在被抢占任务之前。 */
             wake_sleepers();
             list_add_tail(&task->link, &ready);
@@ -226,6 +385,12 @@ void task_manager_run(uintptr_t kernel_root)
     }
 
 cleanup:
-    destroy_queue(&ready);
-    destroy_queue(&sleeping);
+    list_init(&ready);
+    list_init(&sleeping);
+    for (size_t i = 0; i < USER_TASK_LIMIT; ++i) {
+        if (tasks[i] != NULL) {
+            release_memory(tasks[i]);
+            reap_task(tasks[i]);
+        }
+    }
 }

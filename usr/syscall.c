@@ -3,6 +3,21 @@
 
 long user_syscall(unsigned long number, unsigned long arg0, unsigned long arg1);
 
+long user_fork(void)
+{
+    return user_syscall(USER_SYS_FORK, 0, 0);
+}
+
+long user_exec(const char *name)
+{
+    return user_syscall(USER_SYS_EXEC, (uintptr_t)name, 0);
+}
+
+long user_waitpid(long pid, long *status)
+{
+    return user_syscall(USER_SYS_WAITPID, pid, (uintptr_t)status);
+}
+
 uintptr_t user_brk(uintptr_t requested)
 {
     return (uintptr_t)user_syscall(USER_SYS_BRK, requested, 0);

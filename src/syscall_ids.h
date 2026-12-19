@@ -11,6 +11,9 @@ enum {
     USER_SYS_WRITE = 64,
     USER_SYS_GETPID = 172,
     USER_SYS_BRK = 214,
+    USER_SYS_FORK = 220,
+    USER_SYS_EXEC = 221,
+    USER_SYS_WAITPID = 260,
 };
 
 #endif

@@ -90,6 +90,15 @@ bool trap_handle(struct trap_frame *frame)
             return false;
         case USER_SYS_EXIT:
             return true;
+        case USER_SYS_FORK:
+            frame->a0 = (uintptr_t)task_fork(frame);
+            return false;
+        case USER_SYS_EXEC:
+            frame->a0 = (uintptr_t)task_exec(frame, frame->a0);
+            return false;
+        case USER_SYS_WAITPID:
+            frame->a0 = (uintptr_t)task_waitpid((long)frame->a0, frame->a1);
+            return false;
         case USER_SYS_GETPID:
             frame->a0 = task_current_pid();
             return false;

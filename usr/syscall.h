@@ -4,6 +4,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* fork returns the child PID to the parent, zero to the child, or -1 on failure. */
+long user_fork(void);
+/* Replace this process with a named embedded app. Only returns on failure. */
+long user_exec(const char *name);
+/* Wait for a direct child. Optionally store its raw exit status. */
+long user_waitpid(long pid, long *status);
+
 /* Pass zero to query the break. A failed resize returns the unchanged break. */
 uintptr_t user_brk(uintptr_t requested);
 

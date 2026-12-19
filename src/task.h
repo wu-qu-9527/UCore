@@ -3,6 +3,13 @@
 
 #include <stdint.h>
 
+struct trap_frame;
+
+/* Process calls use the current user trap frame and user virtual addresses. */
+long task_fork(const struct trap_frame *frame);
+long task_exec(struct trap_frame *frame, uintptr_t name);
+long task_waitpid(long pid, uintptr_t status);
+
 /* Borrow the running task's address space while handling a user trap. */
 struct address_space *task_current_space(void);
 

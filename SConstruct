@@ -113,3 +113,16 @@ for name in ("write", "brk", "malloc", "sleep"):
     env.Depends(images, app)
     test_kernel = env.Program(f"build/tests/{name}.elf", [*objects, images])
     env.Depends(test_kernel, linker_script)
+
+# The process probe replaces its child with a distinct embedded ELF.
+process_apps = []
+for name in ("process_parent", "process_child"):
+    probe = env.Object(f"build/tests/{name}.o", f"tests/{name}.c")
+    app = app_env.Program(f"build/tests/{name}.elf", [*app_support, probe])
+    app_env.Depends(app, app_linker_script)
+    process_apps.extend(app)
+process_images = env.Object("build/tests/process_images.o", "src/user_images.S",
+                            ASPPFLAGS=compile_flags + ["-DUSER_PROCESS_TEST"])
+env.Depends(process_images, process_apps)
+process_kernel = env.Program("build/tests/process.elf", [*objects, process_images])
+env.Depends(process_kernel, linker_script)

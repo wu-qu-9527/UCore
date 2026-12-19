@@ -42,8 +42,8 @@ extern const char __kernel_end[];
  * 内核的下级页表和任务的 0 级页表按需从物理页池分配。
  */
 static _Alignas(SV39_PAGE_SIZE) uint64_t kernel_level2[TABLE_ENTRIES];
-static _Alignas(SV39_PAGE_SIZE) uint64_t user_level2[USER_TASK_COUNT][TABLE_ENTRIES];
-static _Alignas(SV39_PAGE_SIZE) uint64_t user_level1[USER_TASK_COUNT][TABLE_ENTRIES];
+static _Alignas(SV39_PAGE_SIZE) uint64_t user_level2[USER_SPACE_SLOTS][TABLE_ENTRIES];
+static _Alignas(SV39_PAGE_SIZE) uint64_t user_level1[USER_SPACE_SLOTS][TABLE_ENTRIES];
 
 _Static_assert(USER_STACK_TOP <= ROOT_SPAN, "User stack must fit under root entry 0");
 
@@ -346,9 +346,19 @@ uintptr_t sv39_init(void)
     return root;
 }
 
+size_t sv39_free_slot(void)
+{
+    for (size_t i = 0; i < USER_SPACE_SLOTS; ++i) {
+        if (user_level2[i][0] == 0) {
+            return i;
+        }
+    }
+    return USER_SPACE_SLOTS;
+}
+
 uintptr_t sv39_init_user(size_t slot)
 {
-    if (slot >= USER_TASK_COUNT || user_level2[slot][0] != 0) {
+    if (slot >= USER_SPACE_SLOTS || user_level2[slot][0] != 0) {
         return 0;
     }
     /*
@@ -363,7 +373,7 @@ uintptr_t sv39_init_user(size_t slot)
 
 void sv39_unmap_user(size_t slot)
 {
-    if (slot >= USER_TASK_COUNT || user_level2[slot][0] == 0) {
+    if (slot >= USER_SPACE_SLOTS || user_level2[slot][0] == 0) {
         return;
     }
 

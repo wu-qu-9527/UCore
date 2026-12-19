@@ -46,6 +46,9 @@ bool sv39_translate(uintptr_t root, uintptr_t va, uintptr_t *physical_address, u
 /* 在 Bare 模式下建立内核镜像和页池的恒等映射。成功返回根页表物理地址，失败返回 0。 */
 uintptr_t sv39_init(void);
 
+/* 查找空闲的私有页表槽。耗尽时返回越界索引，sv39_init_user 会拒绝它。 */
+size_t sv39_free_slot(void);
+
 /* 在 sv39_init 后创建共享内核映射的任务根页表。私有分支初始为空，失败返回 0。 */
 uintptr_t sv39_init_user(size_t slot);
 
