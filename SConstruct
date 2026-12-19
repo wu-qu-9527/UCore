@@ -101,12 +101,13 @@ env.Depends(fault_images, fault_apps)
 fault_kernel = env.Program("build/tests/faults.elf", [*objects, fault_images])
 env.Depends(fault_kernel, linker_script)
 
-# Run the console write probe in both user address spaces.
-write_probe = env.Object("build/tests/user_write.o", "tests/user_write.c")
-write_app = app_env.Program("build/tests/user_write.elf", [*app_support, write_probe])
-app_env.Depends(write_app, app_linker_script)
-write_images = env.Object("build/tests/write_images.o", "src/user_images.S",
-                          ASPPFLAGS=compile_flags + ["-DUSER_WRITE_TEST"])
-env.Depends(write_images, write_app)
-write_kernel = env.Program("build/tests/write.elf", [*objects, write_images])
-env.Depends(write_kernel, linker_script)
+# Run each syscall probe in both user address spaces.
+for name in ("write", "brk"):
+    probe = env.Object(f"build/tests/user_{name}.o", f"tests/user_{name}.c")
+    app = app_env.Program(f"build/tests/user_{name}.elf", [*app_support, probe])
+    app_env.Depends(app, app_linker_script)
+    images = env.Object(f"build/tests/{name}_images.o", "src/user_images.S",
+                        ASPPFLAGS=compile_flags + [f"-DUSER_{name.upper()}_TEST"])
+    env.Depends(images, app)
+    test_kernel = env.Program(f"build/tests/{name}.elf", [*objects, images])
+    env.Depends(test_kernel, linker_script)

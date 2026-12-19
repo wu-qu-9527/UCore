@@ -9,6 +9,7 @@ enum {
     USER_SYS_SHUTDOWN = 3,
     USER_SYS_YIELD = 4,
     USER_SYS_WRITE = 64,
+    USER_SYS_BRK = 214,
 };
 
 #endif

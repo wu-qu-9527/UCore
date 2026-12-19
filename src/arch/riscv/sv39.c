@@ -169,9 +169,12 @@ bool sv39_translate(uintptr_t root, uintptr_t va, uintptr_t *physical_address, u
 }
 
 /* 先检查整段有无冲突，并统计缺少的页表。不修改页表，也不分配物理页。 */
-static bool can_map_range(uintptr_t root, uintptr_t va, size_t size)
+static bool can_map_range(uintptr_t root, uintptr_t va, size_t size, size_t data_pages)
 {
-    size_t needed = 0;
+    size_t needed = data_pages;
+    if (needed > page_pool_available()) {
+        return false;
+    }
     for (size_t offset = 0; offset < size; offset += SV39_PAGE_SIZE) {
         uintptr_t address = va + offset;
         unsigned int level;
@@ -198,13 +201,21 @@ static bool can_map_range(uintptr_t root, uintptr_t va, size_t size)
     return needed <= page_pool_available();
 }
 
-bool sv39_map_range(uintptr_t root, uintptr_t va, uintptr_t pa, size_t size, unsigned int flags)
+/*
+ * root     根页表的物理地址，须按页对齐。
+ * va       待映射的起始虚拟地址，须按页对齐。
+ * pa       已有连续物理区间的起始地址，须按页对齐。allocate 为 true 时忽略此参数。
+ * size     映射长度，单位为字节，须为页大小的正整数倍。
+ * flags    叶子项权限，可组合 R/W/X/U。至少指定 R 或 X，指定 W 时必须同时指定 R。
+ * allocate 为 false 时将 va + offset 映射到 pa + offset。
+ *          为 true 时逐页分配清零的数据页，物理地址可以不连续，预检时计入页池预算。
+ */
+static bool map_pages(uintptr_t root, uintptr_t va, uintptr_t pa, size_t size,
+                      unsigned int flags, bool allocate)
 {
-    if (!valid_range(root, va, size) || !is_aligned(pa, SV39_PAGE_SIZE) ||
-        pa >= PA_LIMIT || size > PA_LIMIT - pa || !valid_permissions(flags)) {
-        return false;
-    }
-    if (!can_map_range(root, va, size)) {
+    size_t data_pages = allocate ? size / SV39_PAGE_SIZE : 0;
+    if (!valid_range(root, va, size) || !valid_permissions(flags) ||
+        !can_map_range(root, va, size, data_pages)) {
         return false;
     }
 
@@ -231,11 +242,24 @@ bool sv39_map_range(uintptr_t root, uintptr_t va, uintptr_t pa, size_t size, uns
             --level;
             entry = &table[vpn_index(address, level)];
         }
-        /* 到达 0 级后才写入实际数据页的地址和访问权限。VA 和 PA 使用相同偏移。 */
-        *entry = make_pte(pa + offset, flags);
+        uintptr_t physical = allocate ? page_alloc() : pa + offset;
+        *entry = make_pte(physical, flags);
     }
     sv39_flush();
     return true;
+}
+
+bool sv39_map_range(uintptr_t root, uintptr_t va, uintptr_t pa, size_t size, unsigned int flags)
+{
+    if (!is_aligned(pa, SV39_PAGE_SIZE) || pa >= PA_LIMIT || size > PA_LIMIT - pa) {
+        return false;
+    }
+    return map_pages(root, va, pa, size, flags, false);
+}
+
+bool sv39_map_zeroed(uintptr_t root, uintptr_t va, size_t size, unsigned int flags)
+{
+    return map_pages(root, va, 0, size, flags, true);
 }
 
 bool sv39_map(uintptr_t root, uintptr_t va, uintptr_t pa, unsigned int flags)
@@ -243,34 +267,51 @@ bool sv39_map(uintptr_t root, uintptr_t va, uintptr_t pa, unsigned int flags)
     return sv39_map_range(root, va, pa, SV39_PAGE_SIZE, flags);
 }
 
-/*
- * 第一次遍历只检查，防止清到一半才发现空洞或大页。整段通过后再遍历一次，
- * 清零每个 0 级叶子项。上级表项保持有效，下次映射同一地址时可复用页表。
- * 清除映射只断开 VA 到 PA 的关系，物理数据页仍由调用方管理。
- */
-static bool unmap_pass(uintptr_t root, uintptr_t va, size_t size, bool clear)
+/* 先确认整段都是有效的 4 KiB 叶子映射，避免遇到空洞或大页时只解除一部分。 */
+static bool can_unmap_range(uintptr_t root, uintptr_t va, size_t size)
 {
     for (size_t offset = 0; offset < size; offset += SV39_PAGE_SIZE) {
         unsigned int level;
-        uint64_t *entry = sv39_walk(root, va + offset, &level);
+        const uint64_t *entry = sv39_walk(root, va + offset, &level);
         if (entry == NULL || level != 0 || !(*entry & PTE_VALID) || !(*entry & PTE_LEAF)) {
             return false;
         }
-        if (clear) {
-            *entry = 0;
+    }
+    return true;
+}
+
+static bool unmap_pages(uintptr_t root, uintptr_t va, size_t size, bool free_pages)
+{
+    if (!valid_range(root, va, size) || !can_unmap_range(root, va, size)) {
+        return false;
+    }
+
+    /* 调用方保证预检后页表不被并发修改。只清除叶子项，保留上级页表供复用。 */
+    for (size_t offset = 0; offset < size; offset += SV39_PAGE_SIZE) {
+        unsigned int level;
+        uint64_t *entry = sv39_walk(root, va + offset, &level);
+        uint64_t leaf = *entry;
+        *entry = 0;
+        if (free_pages) {
+            /* 物理页归还页池前，必须先让当前 hart 的旧地址转换失效。 */
+            sv39_flush();
+            page_free(pte_address(leaf));
         }
+    }
+    if (!free_pages) {
+        sv39_flush();
     }
     return true;
 }
 
 bool sv39_unmap_range(uintptr_t root, uintptr_t va, size_t size)
 {
-    if (!valid_range(root, va, size) ||
-        !unmap_pass(root, va, size, false) || !unmap_pass(root, va, size, true)) {
-        return false;
-    }
-    sv39_flush();
-    return true;
+    return unmap_pages(root, va, size, false);
+}
+
+bool sv39_unmap_free(uintptr_t root, uintptr_t va, size_t size)
+{
+    return unmap_pages(root, va, size, true);
 }
 
 bool sv39_unmap(uintptr_t root, uintptr_t va)

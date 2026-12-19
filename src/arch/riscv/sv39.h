@@ -30,6 +30,12 @@ bool sv39_unmap(uintptr_t root, uintptr_t va);
 bool sv39_map_range(uintptr_t root, uintptr_t va, uintptr_t pa, size_t size, unsigned int flags);
 bool sv39_unmap_range(uintptr_t root, uintptr_t va, size_t size);
 
+/* 预检整段后从页池分配清零的数据页并映射。成功后数据页由调用方负责回收。 */
+bool sv39_map_zeroed(uintptr_t root, uintptr_t va, size_t size, unsigned int flags);
+
+/* 仅用于 sv39_map_zeroed 创建的独占映射。解除整段映射并归还数据页，保留空页表。 */
+bool sv39_unmap_free(uintptr_t root, uintptr_t va, size_t size);
+
 /*
  * 只读转换单个 Sv39 虚拟地址，接受已映射的 4 KiB 叶子项。
  * 成功时 physical_address 包含页内偏移，flags 只含 PTE_READ/WRITE/EXECUTE/USER。

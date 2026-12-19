@@ -123,7 +123,7 @@ if (!sv39_map(root, va, page, PTE_USER | PTE_READ | PTE_WRITE)) {
 
 `sv39_unmap()` 和 `sv39_unmap_range()` 只清除映射，遇到空洞或已有大页时整段保持原样。操作成功后用 `sfence.vma` 同步当前 hart。调用方需要串行修改页表，并在确认没有其他使用者后才能释放数据页。
 
-普通解除映射会保留空页表便于复用。任务退出时，任务管理器先切回内核根页表，再调用 [`address_space_destroy()`](../../src/address_space.c)。它先通过 `sv39_unmap_user()` 断开任务私有的第一个 GiB 并回收动态分配的 0 级页表，再将栈页和 `image_pages` 中记录的所有装载段页面归还页池。共享内核映射保持不变。
+普通解除映射会保留空页表便于复用。任务退出时，任务管理器先切回内核根页表，再调用 [`address_space_destroy()`](../../src/address_space.c)。它先把堆顶收回到 `heap_base`，利用页表找到并释放所有堆页。随后通过 `sv39_unmap_user()` 断开任务私有的第一个 GiB 并回收动态分配的 0 级页表，再将栈页和 `image_pages` 中记录的所有装载段页面归还页池。共享内核映射保持不变。
 
 修改页表后，`sv39_flush()` 同步当前 hart 的地址转换。如果还写入了新的指令字节，取指前还需执行 `fence.i`。详见 [地址转换与指令读取](11-riscv-fence-i-and-sfence-vma.md#地址转换与指令读取)。
 

@@ -1,3 +1,4 @@
+#include "../../address_space.h"
 #include "../../kprintf.h"
 #include "../../syscall_ids.h"
 #include "../../task.h"
@@ -104,6 +105,9 @@ bool trap_handle(struct trap_frame *frame)
             kprintf("Shutdown.\n");
             sbi_shutdown();
             frame->a0 = (uintptr_t)-1;
+            return false;
+        case USER_SYS_BRK:
+            frame->a0 = address_space_brk(task_current_space(), frame->a0);
             return false;
         case USER_SYS_WRITE:
             frame->a0 = (uintptr_t)sys_write(frame->a0, frame->a1);

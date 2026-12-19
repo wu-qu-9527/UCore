@@ -2,6 +2,10 @@
 #define UCORE_USER_SYSCALL_H
 
 #include <stddef.h>
+#include <stdint.h>
+
+/* Pass zero to query the break. A failed resize returns the unchanged break. */
+uintptr_t user_brk(uintptr_t requested);
 
 /* Write exactly size bytes unless interrupted by an error. Return the count or -1. */
 long user_write(const void *buffer, size_t size);

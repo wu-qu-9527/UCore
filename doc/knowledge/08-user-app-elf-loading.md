@@ -34,7 +34,7 @@ SCons 分别生成 `build/usr/print_a.elf` 和 `build/usr/print_b.elf`。每次�
 | `0x10000`–`0x10fff` | `R+X+U` | `.text` 指令 |
 | `0x11000`–`0x11fff` | `R+U` | `.rodata` 只读常量 |
 | `0x12000`–`0x12fff` | `R+W+U` | `.data` 初值和 `.bss` 零值 |
-| `0x13000`–`0x3fffdfff` | 未映射 | 从最高段末尾向上按页对齐记录 `heap_base`，暂未分配堆页 |
+| `0x13000`–`0x3fffdfff` | 初始未映射 | 从最高段末尾向上按页对齐记录 `heap_base`，`brk` 增长时按需映射可读写、不可执行的用户页 |
 | `0x3fffe000`–`0x3fffefff` | 未映射 | 栈保护页 |
 | `0x3ffff000`–`0x3fffffff` | `R+W+U` | 当前任务的栈，初始 `sp` 为 `0x40000000` |
 

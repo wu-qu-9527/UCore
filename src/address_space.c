@@ -72,6 +72,7 @@ bool address_space_init(struct address_space *space, size_t slot, const struct u
         }
     }
 
+    space->heap_end = space->heap_base;
     space->stack_page = page_alloc();
     if (space->stack_page == 0 ||
         !sv39_map(root, USER_STACK_BASE, space->stack_page, PTE_USER | PTE_READ | PTE_WRITE)) {
@@ -84,10 +85,41 @@ fail:
     return false;
 }
 
+uintptr_t address_space_brk(struct address_space *space, uintptr_t requested)
+{
+    if (space == NULL || space->root == 0) {
+        return 0;
+    }
+    if (requested < space->heap_base || requested > USER_STACK_GUARD) {
+        return space->heap_end;
+    }
+
+    uintptr_t old_end = align_up(space->heap_end, SV39_PAGE_SIZE);
+    uintptr_t new_end = align_up(requested, SV39_PAGE_SIZE);
+    if (new_end > old_end) {
+        if (!sv39_map_zeroed(space->root, old_end, new_end - old_end,
+                             PTE_USER | PTE_READ | PTE_WRITE)) {
+            return space->heap_end;
+        }
+    } else if (new_end < old_end) {
+        /* 只回收完全落在新堆顶之外的页。 */
+        if (!sv39_unmap_free(space->root, new_end, old_end - new_end)) {
+            return space->heap_end;
+        }
+    }
+    space->heap_end = requested;
+    return requested;
+}
+
 void address_space_destroy(struct address_space *space)
 {
     if (space->root == 0) {
         return;
+    }
+
+    /* 回收堆页还需要查询页表。 */
+    if (space->heap_end > space->heap_base) {
+        address_space_brk(space, space->heap_base);
     }
 
     /* 先断开映射并回收私有页表，再归还栈页和映像页，避免旧映射指向已复用的页。 */

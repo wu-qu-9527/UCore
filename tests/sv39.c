@@ -65,6 +65,16 @@ static void test_ranges(uintptr_t root)
     assert(sv39_unmap(root, 2 * MEGA));
     assert(sv39_map_range(root, 2 * MEGA - PAGE, pa, 2 * PAGE, RW));
     assert(sv39_unmap_range(root, 2 * MEGA - PAGE, 2 * PAGE));
+
+    /* 复用已有页表。末页为空时不能释放前两页，成功时每页归还前各同步一次。 */
+    before = page_pool_available();
+    assert(sv39_map_zeroed(root, va, 2 * PAGE, RW));
+    sync = flushes;
+    assert(!sv39_unmap_free(root, va, 3 * PAGE));
+    assert(flushes == sync && page_pool_available() == before - 2);
+    assert(sv39_unmap_free(root, va, 2 * PAGE));
+    assert(flushes == sync + 2 && page_pool_available() == before);
+    assert(entry_at(root, va, 0) == 0 && entry_at(root, va + PAGE, 0) == 0);
 }
 
 static void test_across_tables(uintptr_t root)
@@ -359,6 +369,61 @@ static void test_segments(void)
 }
 
 /* 两页映像、一页栈和两张 0 级页表。逐一模拟分配失败。 */
+static void test_brk(void)
+{
+    size_t before = page_pool_available();
+    struct address_space space = {0};
+    assert(address_space_init(&space, 0, &image));
+    uintptr_t base = space.heap_base;
+    /* 固定可用页数，不依赖之前测试留下的页池容量。 */
+    uintptr_t held[sizeof(ram) / PAGE];
+    size_t count = 0;
+    while (page_pool_available() > MEGA / PAGE) {
+        held[count++] = page_alloc();
+    }
+    size_t available = page_pool_available();
+    assert(address_space_brk(&space, 0) == base);
+    assert(address_space_brk(&space, base - 1) == base);
+    assert(address_space_brk(&space, USER_STACK_GUARD + 1) == base);
+    assert(address_space_brk(&space, UINTPTR_MAX) == base);
+
+    /* 数据页恰好够用，但跨 2 MiB 边界还需要一张 0 级表。 */
+    uintptr_t limit = base + available * PAGE;
+    assert(limit > MEGA && limit < 2 * MEGA);
+    assert(address_space_brk(&space, limit) == base);
+    assert(page_pool_available() == available && entry_at(space.root, base, 0) == 0);
+    assert(entry_at(space.root, MEGA, 1) == 0);
+
+    uintptr_t conflict = page_alloc();
+    assert(sv39_map(space.root, base + PAGE, conflict, PTE_USER | RW));
+    assert(address_space_brk(&space, base + 2 * PAGE) == base);
+    assert(entry_at(space.root, base, 0) == 0 && page_pool_available() == available - 1);
+    uintptr_t physical;
+    unsigned int flags;
+    assert(sv39_translate(space.root, base + PAGE, &physical, &flags) && physical == conflict);
+    assert(sv39_unmap(space.root, base + PAGE) && page_free(conflict));
+
+    assert(address_space_brk(&space, base + 1) == base + 1);
+    assert(address_space_brk(&space, base + PAGE) == base + PAGE);
+    assert(page_pool_available() == available - 1);
+    assert(sv39_translate(space.root, base, &physical, &flags) && flags == (PTE_USER | RW));
+    *(unsigned char *)physical = 42;
+    assert(address_space_brk(&space, USER_STACK_GUARD) == base + PAGE);
+    assert(*(unsigned char *)physical == 42 && page_pool_available() == available - 1);
+
+    assert(address_space_brk(&space, limit - PAGE) == limit - PAGE);
+    assert(page_pool_available() == 0);
+    assert(address_space_brk(&space, base + 1) == base + 1);
+    assert(*(unsigned char *)physical == 42 && entry_at(space.root, base + PAGE, 0) == 0);
+    /* 收缩后保留空页表，退出时回收剩下的堆页和全部私有页表。 */
+    assert(page_pool_available() == available - 2);
+    address_space_destroy(&space);
+    while (count > 0) {
+        assert(page_free(held[--count]));
+    }
+    assert(page_pool_available() == before);
+}
+
 static void test_address_space_exhaustion(void)
 {
     uintptr_t held[5];
@@ -420,6 +485,7 @@ int main(void)
     }
     test_boot_mappings();
     test_address_spaces(data);
+    test_brk();
     test_code_sizes();
     test_segments();
     test_ranges((uintptr_t)root_table);

@@ -3,6 +3,11 @@
 
 long user_syscall(unsigned long number, unsigned long arg0, unsigned long arg1);
 
+uintptr_t user_brk(uintptr_t requested)
+{
+    return (uintptr_t)user_syscall(USER_SYS_BRK, requested, 0);
+}
+
 long user_write(const void *buffer, size_t size)
 {
     return user_syscall(USER_SYS_WRITE, (unsigned long)buffer, size);
