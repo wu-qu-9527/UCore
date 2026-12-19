@@ -76,6 +76,7 @@ objects = [
     env.Object("build/kernel.o", "src/kernel.c"),
     env.Object("build/boot_memory.o", "src/boot_memory.c"),
     env.Object("build/page_pool.o", "src/page_pool.c"),
+    env.Object("build/kmalloc.o", "src/kmalloc.c"),
     env.Object("build/address_space.o", "src/address_space.c"),
     env.Object("build/user_memory.o", "src/user_memory.c"),
     env.Object("build/user_apps.o", "src/user_apps.c"),

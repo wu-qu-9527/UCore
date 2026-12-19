@@ -4,6 +4,7 @@
 #include "arch/riscv/task_context.h"
 #include "arch/riscv/timer.h"
 #include "arch/riscv/trap.h"
+#include "kmalloc.h"
 #include "kprintf.h"
 #include "task.h"
 #include "user_apps.h"
@@ -30,7 +31,6 @@ struct task {
     long exit_status;
 };
 
-static struct task tasks[USER_TASK_COUNT];
 static _Alignas(16) unsigned char kernel_stacks[USER_TASK_COUNT][TASK_KERNEL_STACK_SIZE];
 static struct task_context manager_context;
 static struct task *running_task;
@@ -60,17 +60,22 @@ void task_yield(void)
     task_switch(&task->context, &manager_context);
 }
 
-static bool task_init_all(void)
+static bool task_init_all(struct task **tasks)
 {
     for (size_t i = 0; i < USER_TASK_COUNT; ++i) {
         const struct user_app *app = &user_apps[i];
-        struct task *task = &tasks[i];
-
         struct user_image image;
         if (!user_app_parse(app, &image)) {
             kprintf("Failed to parse user ELF: %s\n", app->name);
             return false;
         }
+        struct task *task = kmalloc(sizeof(*task));
+        if (task == NULL) {
+            kprintf("Failed to allocate task: %s\n", app->name);
+            return false;
+        }
+        *task = (struct task){0};
+        tasks[i] = task;
         if (!address_space_init(&task->space, i, &image)) {
             kprintf("Failed to initialize user address space: %s\n", app->name);
             return false;
@@ -87,17 +92,25 @@ static bool task_init_all(void)
     return true;
 }
 
+/* 仅在任务未运行且已切回内核页表时回收。 */
+static void task_destroy(struct task *task)
+{
+    address_space_destroy(&task->space);
+    kfree(task);
+}
+
 void task_manager_run(uintptr_t kernel_root)
 {
-    if (!task_init_all()) {
-        goto release_spaces;
+    struct task *tasks[USER_TASK_COUNT] = {0};
+    if (!task_init_all(tasks)) {
+        goto release_tasks;
     }
 
     size_t remaining = USER_TASK_COUNT;
     for (size_t i = 0; remaining != 0; i = (i + 1) % USER_TASK_COUNT) {
         const struct user_app *app = &user_apps[i];
-        struct task *task = &tasks[i];
-        if (task->state != TASK_READY) {
+        struct task *task = tasks[i];
+        if (task == NULL || task->state != TASK_READY) {
             continue;
         }
 
@@ -123,14 +136,17 @@ void task_manager_run(uintptr_t kernel_root)
             break;
         }
         if (task->state == TASK_EXITED) {
-            address_space_destroy(&task->space);
-            --remaining;
             kprintf("U-mode %s exited with status %ld\n", app->name, task->exit_status);
+            task_destroy(task);
+            tasks[i] = NULL;
+            --remaining;
         }
     }
 
-release_spaces:
+release_tasks:
     for (size_t i = 0; i < USER_TASK_COUNT; ++i) {
-        address_space_destroy(&tasks[i].space);
+        if (tasks[i] != NULL) {
+            task_destroy(tasks[i]);
+        }
     }
 }
