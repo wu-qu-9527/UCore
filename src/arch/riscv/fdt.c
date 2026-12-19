@@ -86,28 +86,29 @@ static bool parse_reservations(const void *dtb, struct memory_map *reserved)
     return false;
 }
 
-bool fdt_parse_memory(const void *dtb, struct fdt_memory *memory)
+static bool valid_dtb(const void *dtb)
 {
     if (dtb == NULL || fdt_check_header(dtb) != 0 || fdt_version(dtb) < 17) {
         return false;
     }
     uint32_t structure = fdt_off_dt_struct(dtb);
     uint32_t strings = fdt_off_dt_strings(dtb);
-    if (structure > strings || fdt_size_dt_struct(dtb) > strings - structure ||
-        fdt_check_full(dtb, fdt_totalsize(dtb)) != 0) {
-        return false;
-    }
+    return structure <= strings && fdt_size_dt_struct(dtb) <= strings - structure &&
+           fdt_check_full(dtb, fdt_totalsize(dtb)) == 0;
+}
 
+static bool parse_memory(const void *dtb, struct fdt_info *info)
+{
     uint32_t address_cells = cell_count(dtb, 0, "#address-cells", 2);
     uint32_t size_cells = cell_count(dtb, 0, "#size-cells", 1);
     if (address_cells < 1 || address_cells > 2 || size_cells < 1 || size_cells > 2) {
         return false;
     }
 
-    memory->ram.count = 0;
-    memory->reserved.count = 0;
-    if (!append_range(&memory->reserved, (uintptr_t)dtb, fdt_totalsize(dtb)) ||
-        !parse_reservations(dtb, &memory->reserved)) {
+    info->ram.count = 0;
+    info->reserved.count = 0;
+    if (!append_range(&info->reserved, (uintptr_t)dtb, fdt_totalsize(dtb)) ||
+        !parse_reservations(dtb, &info->reserved)) {
         return false;
     }
 
@@ -116,11 +117,11 @@ bool fdt_parse_memory(const void *dtb, struct fdt_memory *memory)
         int length;
         const char *type = fdt_getprop(dtb, node, "device_type", &length);
         if (length == sizeof("memory") && memcmp(type, "memory", sizeof("memory")) == 0 &&
-            node_enabled(dtb, node) && !parse_reg(dtb, node, address_cells, size_cells, &memory->ram)) {
+            node_enabled(dtb, node) && !parse_reg(dtb, node, address_cells, size_cells, &info->ram)) {
             return false;
         }
     }
-    if (node != -FDT_ERR_NOTFOUND || memory->ram.count == 0) {
+    if (node != -FDT_ERR_NOTFOUND || info->ram.count == 0) {
         return false;
     }
 
@@ -141,9 +142,81 @@ bool fdt_parse_memory(const void *dtb, struct fdt_memory *memory)
     }
     fdt_for_each_subnode(node, dtb, reserved) {
         if (node_enabled(dtb, node) &&
-            !parse_reg(dtb, node, address_cells, size_cells, &memory->reserved)) {
+            !parse_reg(dtb, node, address_cells, size_cells, &info->reserved)) {
             return false;
         }
     }
     return node == -FDT_ERR_NOTFOUND;
+}
+
+static bool parse_mmio_window(const void *dtb, int node, struct fdt_info *info)
+{
+    /* reg 的单元数由直接父节点决定。根节点下的设备直接使用物理地址。 */
+    int parent = fdt_parent_offset(dtb, node);
+    if (parent < 0) {
+        return false;
+    }
+    bool direct = true;
+    for (int bus = parent; bus != 0; bus = fdt_parent_offset(dtb, bus)) {
+        if (bus < 0) {
+            return false;
+        }
+        if (!node_enabled(dtb, bus)) {
+            return true;
+        }
+        /* 空 ranges 表示恒等映射。缺失或非空时不能直接把总线地址当物理地址。 */
+        int length;
+        fdt_getprop(dtb, bus, "ranges", &length);
+        if (length != 0) {
+            direct = false;
+        }
+    }
+    uint32_t address_cells = cell_count(dtb, parent, "#address-cells", 2);
+    uint32_t size_cells = cell_count(dtb, parent, "#size-cells", 1);
+    if (!direct || address_cells < 1 || address_cells > 2 || size_cells < 1 || size_cells > 2) {
+        return false;
+    }
+
+    /* 每个传输节点只描述一个寄存器窗口。相邻窗口不能合并。 */
+    int length;
+    const fdt32_t *reg = fdt_getprop(dtb, node, "reg", &length);
+    if (reg == NULL || length != (int)((address_cells + size_cells) * sizeof(*reg))) {
+        return false;
+    }
+    uint64_t base = read_cells(reg, address_cells);
+    uint64_t size = read_cells(reg + address_cells, size_cells);
+    if (size == 0 || size > UINT64_MAX - base) {
+        return false;
+    }
+    struct memory_range window = {base, base + size};
+    if (memory_map_overlaps(&info->virtio_mmio, window) || memory_map_overlaps(&info->ram, window)) {
+        return false;
+    }
+    return append_range(&info->virtio_mmio, base, size);
+}
+
+static bool parse_virtio_mmio(const void *dtb, struct fdt_info *info)
+{
+    info->virtio_mmio.count = 0;
+    int node = 0;
+    while ((node = fdt_next_node(dtb, node, NULL)) >= 0) {
+        if (!node_enabled(dtb, node)) {
+            continue;
+        }
+        int match = fdt_stringlist_search(dtb, node, "compatible", "virtio,mmio");
+        if (match == -FDT_ERR_NOTFOUND) {
+            continue;
+        }
+        if (match < 0 || !parse_mmio_window(dtb, node, info)) {
+            return false;
+        }
+    }
+    return node == -FDT_ERR_NOTFOUND;
+}
+
+bool fdt_parse(const void *dtb, struct fdt_info *info)
+{
+    /* 完整性只检查一次。先收集全部 RAM，再逐个核对设备窗口。 */
+    return info != NULL && valid_dtb(dtb) &&
+           parse_memory(dtb, info) && parse_virtio_mmio(dtb, info);
 }

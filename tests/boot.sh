@@ -24,6 +24,7 @@ def fail(message, process=None):
 qemu, bios = sys.argv[1:3]
 parser = argparse.ArgumentParser(prog="tests/boot.sh")
 parser.add_argument("memory_mib", nargs="?", type=int, default=128)
+parser.add_argument("--expected-virtio-windows", type=int)
 parser.add_argument("--qemu-args", nargs=argparse.REMAINDER, default=[],
                     help="append the remaining arguments to QEMU for device tests")
 args = parser.parse_args(sys.argv[3:])
@@ -54,6 +55,11 @@ if result.returncode != 0:
     fail("expected a clean shutdown.", result)
 if "Privilege mode: S-mode" not in lines:
     fail("expected the kernel to report S-mode.", result)
+
+if args.expected_virtio_windows is not None:
+    expected = f"VirtIO MMIO windows={args.expected_virtio_windows}"
+    if lines.count(expected) != 1:
+        fail(f"expected the device tree to report {expected}.", result)
 
 memory_bytes = memory_mib * 1024 * 1024
 memory_end = 0x80000000 + memory_bytes

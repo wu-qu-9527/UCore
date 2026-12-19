@@ -52,7 +52,8 @@ awk '
 echo "Boot without disk"
 ./tests/boot.sh
 echo "Boot with VirtIO disk"
-./tests/boot.sh --qemu-args "${disk_args[@]}"
+windows=$(wc -l < "$work/virtio-mmio.txt")
+./tests/boot.sh --expected-virtio-windows "$windows" --qemu-args "${disk_args[@]}"
 
 # 整盘校验同时覆盖长度、首尾标记和中间的空白扇区。
 sha256sum --check "$work/disk.sha256"

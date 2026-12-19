@@ -10,7 +10,7 @@
 | **FDT**（Flattened Devicetree） | 把树压平成一段连续字节的二进制格式，用标记和偏移表示节点和属性。 |
 | **DTB**（Devicetree Blob） | 按 FDT 格式编码好的那份二进制数据，可以保存成 `.dtb` 文件，也可以直接放在内存里。 |
 
-可以把 FDT 理解为**格式**，DTB 理解为**按这个格式编码的设备树**。源码里的 `fdt_parse_memory()` 收到的就是一个指向内存中 DTB 的指针。 [DTB 格式规范](https://devicetree-specification.readthedocs.io/en/stable/flattened-format.html) · [UCore 的 FDT 解析代码](../../src/arch/riscv/fdt.c)
+可以把 FDT 理解为**格式**，DTB 理解为**按这个格式编码的设备树**。源码里的 `fdt_parse()` 收到的就是一个指向内存中 DTB 的指针。 [DTB 格式规范](https://devicetree-specification.readthedocs.io/en/stable/flattened-format.html) · [UCore 的 FDT 解析代码](../../src/arch/riscv/fdt.c)
 
 ## 二进制结构
 
@@ -27,7 +27,7 @@
 
 ## UCore 怎样用它读取 RAM
 
-启动时，[`fdt_parse_memory()`](../../src/arch/riscv/fdt.c) 借助内置的 [libfdt](../../third_party/libfdt/README.md) 解析 DTB，生成两张区间表。
+启动时，[`fdt_parse()`](../../src/arch/riscv/fdt.c) 借助内置的 [libfdt](../../third_party/libfdt/README.md) 校验一次 DTB，把 RAM、保留区和 VirtIO MMIO 窗口写入同一个 [`struct fdt_info`](../../src/arch/riscv/fdt.h)。启动栈只有 4 KiB，`kernel_main()` 将这个结构体放在静态存储区。内部的 `parse_memory()` 先填充 RAM 和保留区两张表。
 
 1. **校验格式。** 检查头部、数据块边界和树的完整性。UCore 要求 FDT 版本至少为 17，根节点的地址和长度各占 1 或 2 个 32 位单元（cell）。
 2. **记录保留区。** 将 DTB 自身和内存保留块中的区间写入 `reserved`，避免后续分配物理页时覆盖这些数据。
@@ -46,6 +46,14 @@ memory@80000000 {
 ```
 
 根节点的 `#address-cells` 和 `#size-cells` 都是 `2`，所以每组 `reg` 占 16 字节。前两个单元组成起始地址 `0x80000000`，后两个组成长度 `0x08000000`，即 **128 MiB**。写入 `ram` 的区间为 `[0x80000000, 0x88000000)`。`reg` 可以有多组地址和长度，内核逐段打印并汇总。 [内存节点规范](https://devicetree-specification.readthedocs.io/en/latest/chapter3-devicenodes.html#memory-node) · [启动内存解析与日志](../../src/boot_memory.c)
+
+## 收集 VirtIO MMIO 窗口
+
+[`fdt_parse()`](../../src/arch/riscv/fdt.c) 收集全部 RAM 后调用内部的 `parse_virtio_mmio()`。它在 `compatible` 字符串列表中精确匹配 `virtio,mmio`。禁用节点及禁用总线下的设备不参与收集。对于总线下的候选节点，当前实现要求每一级总线都有空的 `ranges` 属性，确保可以直接使用子总线地址。缺少该属性或需要地址转换时返回失败。
+
+例如，本机 QEMU 的 `/soc` 声明地址和长度各占两个单元。其子节点的 `reg = <0 0x10008000 0 0x1000>` 对应物理区间 `[0x10008000, 0x10009000)`。即使相邻窗口首尾相接，也要保留各自的起址。解析器在追加窗口前检查它与已有窗口和全部 RAM 是否重叠。即使设备节点出现在 RAM 节点之前，也能发现冲突。
+
+运行 [`./tests/storage.sh`](../../tests/storage.sh) 可以对照导出的 `virtio-mmio.txt` 和内核报告的窗口数量。空插槽也有设备树节点，实际设备类型需要映射后读取 `DeviceID` 才能确认。地址计算和访问过程见 [MMIO 与 VirtIO 设备寄存器](12-mmio-and-virtio.md)。
 
 ## 在本机查看
 

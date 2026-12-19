@@ -41,15 +41,20 @@ void kernel_main(unsigned long hart_id, const void *dtb)
     /* OpenSBI hands control to this kernel in S-mode. */
     print_privilege_mode(RISCV_PRIVILEGE_S);
 
-    /* 启动栈只有 4 KiB，将原始和可用内存表放在 .bss 中。 */
-    static struct fdt_memory memory;
+    /* 启动栈只有 4 KiB，设备树解析结果和可用内存表放在 .bss 中。 */
+    static struct fdt_info info;
     static struct memory_map usable;
-    if (!fdt_parse_memory(dtb, &memory) ||
-        !boot_memory_build(&memory.ram, &memory.reserved, &usable)) {
+    if (!fdt_parse(dtb, &info)) {
+        kprintf("Failed to parse the device tree\n");
+        sbi_shutdown();
+        return;
+    }
+    if (!boot_memory_build(&info.ram, &info.reserved, &usable)) {
         kprintf("Failed to discover usable RAM from the device tree\n");
         sbi_shutdown();
         return;
     }
+    kprintf("VirtIO MMIO windows=%lu\n", (unsigned long)info.virtio_mmio.count);
 
     /* boot_memory_build 成功后，usable 非空，区间有序、互不重叠且页对齐，已排除零地址页。 */
     if (!page_pool_init(&usable)) {
