@@ -44,6 +44,7 @@ app_linker_script = "usr/app.ld"
 app_env = env.Clone()
 app_env.Append(LINKFLAGS=["-T", app_linker_script])
 app_support = [
+    env.Object("build/usr/malloc.o", "usr/malloc.c"),
     memory,
     env.Object("build/usr/syscall.o", "usr/syscall.c"),
     env.Object("build/usr/user_ecall.o", "usr/user_ecall.S"),
@@ -101,8 +102,8 @@ env.Depends(fault_images, fault_apps)
 fault_kernel = env.Program("build/tests/faults.elf", [*objects, fault_images])
 env.Depends(fault_kernel, linker_script)
 
-# Run each syscall probe in both user address spaces.
-for name in ("write", "brk"):
+# Run each user probe in both user address spaces.
+for name in ("write", "brk", "malloc"):
     probe = env.Object(f"build/tests/user_{name}.o", f"tests/user_{name}.c")
     app = app_env.Program(f"build/tests/user_{name}.elf", [*app_support, probe])
     app_env.Depends(app, app_linker_script)
