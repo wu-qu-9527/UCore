@@ -135,9 +135,14 @@ static bool valid_permissions(unsigned int flags)
 
 bool sv39_translate(uintptr_t root, uintptr_t va, uintptr_t *physical_address, unsigned int *flags)
 {
-    /* 根页表必须是物理页；Sv39 高、低两个合法半区之间是非规范地址。 */
-    // 0x0000 0003F FFFF FFFF
+    /*
+     * Sv39 要求位 63:39 都等于位 38（符号扩展），低、高地址区各占 256 GiB。
+     * 低地址区止于 VA_HALF_SIZE - 1（0x0000_003f_ffff_ffff），
+     * 将其按位取反即得高地址区起点 high_start（0xffff_ffc0_0000_0000）。
+     * 页表索引只用位 38:12，查表前须排除非规范地址区间 [VA_HALF_SIZE, high_start)。
+     */
     const uintptr_t high_start = ~(VA_HALF_SIZE - 1);
+    /* 根页表必须是页对齐的物理页。 */
     if (root == 0 || root >= PA_LIMIT || !is_aligned(root, SV39_PAGE_SIZE) ||
         (va >= VA_HALF_SIZE && va < high_start) || physical_address == NULL || flags == NULL) {
         return false;
