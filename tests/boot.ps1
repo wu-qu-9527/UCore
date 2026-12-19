@@ -67,7 +67,10 @@ try {
     if ($enabledIndex -lt 0) {
         throw "Boot test failed: expected Sv39 to be active before entering U-mode.`n$guestOutput"
     }
-    $appLines = $guestLines | Select-Object -Skip ($enabledIndex + 1) | Where-Object { $_ -ne '' }
+    if ($guestLines[$enabledIndex + 1] -cne 'VirtIO block device absent') {
+        throw "Boot test failed: expected no modern VirtIO disk.`n$guestOutput"
+    }
+    $appLines = $guestLines | Select-Object -Skip ($enabledIndex + 2) | Where-Object { $_ -ne '' }
     $loadFields = ' entry=0x[0-9a-f]+ segments=3 pages=[1-9][0-9]*$'
     if ($appLines.Count -lt 2 -or $appLines[0] -cnotmatch ('^Loaded user ELF: print_a' + $loadFields) -or
         $appLines[1] -cnotmatch ('^Loaded user ELF: print_b' + $loadFields) -or

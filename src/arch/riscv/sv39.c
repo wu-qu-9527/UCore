@@ -346,6 +346,56 @@ uintptr_t sv39_init(void)
     return root;
 }
 
+/*
+ * 根表第 0 项由任务独占。第 1 项起始的 2 MiB 留给设备，最多使用一张 0 级表。
+ * 每个窗口从新的虚拟页开始，驱动看到的起址保留物理寄存器的页内偏移。
+ */
+bool sv39_map_mmio(const struct memory_map *devices, const struct memory_map *ram,
+                   struct memory_map *mapped)
+{
+    if (devices == NULL || ram == NULL || mapped == NULL || mapped == devices || mapped == ram ||
+        devices->count > MAX_MEMORY_RANGES || ram->count > MAX_MEMORY_RANGES) {
+        return false;
+    }
+    const uintptr_t root = (uintptr_t)kernel_level2;
+    const uintptr_t base = ROOT_SPAN;
+    size_t total = 0;
+    mapped->count = 0;
+    for (size_t i = 0; i < devices->count; ++i) {
+        struct memory_range device = devices->ranges[i];
+        if (device.start >= device.end || device.end > PA_LIMIT) {
+            return false;
+        }
+        /* PA_LIMIT 为 2^56，向上取整不会溢出。扩展到整页后再次排除 RAM。 */
+        struct memory_range pages = {
+            .start = align_down(device.start, SV39_PAGE_SIZE),
+            .end = align_up(device.end, SV39_PAGE_SIZE),
+        };
+        size_t bytes = pages.end - pages.start;
+        if (bytes > LEVEL0_SPAN - total || memory_map_overlaps(ram, pages)) {
+            return false;
+        }
+        uintptr_t va = base + total + (device.start - pages.start);
+        mapped->ranges[i] = (struct memory_range){va, va + (device.end - device.start)};
+        total += bytes;
+    }
+
+    /* 启动 hart 独占页表和页池，先整段检查冲突和页表容量，再逐个映射已有物理页。 */
+    if (!can_map_range(root, base, total, 0)) {
+        return false;
+    }
+    for (size_t i = 0; i < devices->count; ++i) {
+        uintptr_t pa = align_down(devices->ranges[i].start, SV39_PAGE_SIZE);
+        uintptr_t va = align_down(mapped->ranges[i].start, SV39_PAGE_SIZE);
+        size_t bytes = align_up(mapped->ranges[i].end, SV39_PAGE_SIZE) - va;
+        if (!sv39_map_range(root, va, pa, bytes, PTE_READ | PTE_WRITE)) {
+            return false;
+        }
+    }
+    mapped->count = devices->count;
+    return true;
+}
+
 size_t sv39_free_slot(void)
 {
     for (size_t i = 0; i < USER_SPACE_SLOTS; ++i) {

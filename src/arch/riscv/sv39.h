@@ -1,6 +1,7 @@
 #ifndef UCORE_RISCV_SV39_H
 #define UCORE_RISCV_SV39_H
 
+#include "../../memory_map.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -45,6 +46,13 @@ bool sv39_translate(uintptr_t root, uintptr_t va, uintptr_t *physical_address, u
 
 /* 在 Bare 模式下建立内核镜像和页池的恒等映射。成功返回根页表物理地址，失败返回 0。 */
 uintptr_t sv39_init(void);
+
+/*
+ * sv39_init 后、创建任务前，用内核共享分支映射设备物理区间。
+ * mapped 为独立的输出表，成功时按原顺序保存可访问的虚拟字节区间。
+ */
+bool sv39_map_mmio(const struct memory_map *devices, const struct memory_map *ram,
+                   struct memory_map *mapped);
 
 /* 查找空闲的私有页表槽。耗尽时返回越界索引，sv39_init_user 会拒绝它。 */
 size_t sv39_free_slot(void);

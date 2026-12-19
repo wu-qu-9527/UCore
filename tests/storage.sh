@@ -26,7 +26,8 @@ sha256sum "$image" > "$work/disk.sha256"
 disk_args=(
     -global virtio-mmio.force-legacy=false
     -drive "if=none,id=disk0,format=raw,file=$image"
-    -device virtio-blk-device,drive=disk0
+    # QEMU virt 的 0 号总线位于 0x10001000，在当前 DTS 中排在最后。
+    -device virtio-blk-device,drive=disk0,bus=virtio-mmio-bus.0
 )
 
 # dumpdtb 只导出设备树，QEMU 随即退出。下面另外执行两次完整启动。
@@ -50,10 +51,10 @@ awk '
 ' "$work/virt.dts" | tee "$work/virtio-mmio.txt"
 
 echo "Boot without disk"
-./tests/boot.sh
+./tests/boot.sh --qemu-args -global virtio-mmio.force-legacy=false
 echo "Boot with VirtIO disk"
 windows=$(wc -l < "$work/virtio-mmio.txt")
-./tests/boot.sh --expected-virtio-windows "$windows" --qemu-args "${disk_args[@]}"
+./tests/boot.sh --expected-virtio-windows "$windows" --expected-block-pa 0x10001000 --qemu-args "${disk_args[@]}"
 
 # 整盘校验同时覆盖长度、首尾标记和中间的空白扇区。
 sha256sum --check "$work/disk.sha256"

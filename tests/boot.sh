@@ -25,6 +25,7 @@ qemu, bios = sys.argv[1:3]
 parser = argparse.ArgumentParser(prog="tests/boot.sh")
 parser.add_argument("memory_mib", nargs="?", type=int, default=128)
 parser.add_argument("--expected-virtio-windows", type=int)
+parser.add_argument("--expected-block-pa", type=lambda value: int(value, 0))
 parser.add_argument("--qemu-args", nargs=argparse.REMAINDER, default=[],
                     help="append the remaining arguments to QEMU for device tests")
 args = parser.parse_args(sys.argv[3:])
@@ -84,7 +85,21 @@ satp = (8 << 60) | (root_address >> 12)
 enabled = f"Sv39 enabled satp=0x{satp:x}"
 if enabled not in lines:
     fail("expected Sv39 to be active before entering U-mode.", result)
-load_start = lines.index(enabled) + 1
+probe_index = lines.index(enabled) + 1
+probes = [line for line in lines if line.startswith("VirtIO block device ")]
+if len(probes) != 1 or lines[probe_index] != probes[0]:
+    fail("expected one VirtIO block probe after enabling Sv39.", result)
+if args.expected_block_pa is None:
+    if probes[0] != "VirtIO block device absent":
+        fail("expected no modern VirtIO disk.", result)
+else:
+    disk = re.fullmatch(r"VirtIO block device pa=0x([0-9a-f]+) va=0x([0-9a-f]+)", probes[0])
+    if disk is None or int(disk[1], 16) != args.expected_block_pa:
+        fail("unexpected VirtIO block device address.", result)
+    if not 0x40000000 <= int(disk[2], 16) < 0x40200000:
+        fail("VirtIO block device is outside the shared MMIO window.", result)
+print(probes[0])
+load_start = probe_index + 1
 apps = ("print_a", "print_b")
 for index, name in enumerate(apps, start=load_start):
     pattern = rf"Loaded user ELF: {name} entry=0x[0-9a-f]+ segments=3 pages=[1-9][0-9]*"

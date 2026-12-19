@@ -1,6 +1,6 @@
 # UCore 开发规划
 
-**当前进度**　第一阶段已完成，支持多个 ELF 装载段和任务私有全局变量。第二阶段已完成用户内存复制、控制台 `write`、`brk` 和用户态内存分配器。第三阶段和第四阶段已完成内核堆、PID、任务队列和睡眠唤醒。第五阶段已实现进程创建、程序替换和子进程回收。第六阶段已完成 QEMU 磁盘测试环境和设备树 MMIO 区间收集，下一步建立内核专用 MMIO 映射。
+**当前进度**　第一阶段已完成，支持多个 ELF 装载段和任务私有全局变量。第二阶段已完成用户内存复制、控制台 `write`、`brk` 和用户态内存分配器。第三阶段和第四阶段已完成内核堆、PID、任务队列和睡眠唤醒。第五阶段已实现进程创建、程序替换和子进程回收。第六阶段已完成内核 MMIO 映射和现代 VirtIO 块设备探测，下一步在 6.5 协商特性并读取容量。
 
 ## 当前起点
 
@@ -149,7 +149,7 @@
 #### 6.1 准备独立的磁盘测试环境（已完成）
 
 - [x] 在仓库根目录运行 [`./tests/storage.sh`](../../tests/storage.sh)。脚本自动构建内核，在 `build/tests/storage.XXXXXXXX/` 新建独立目录，输出目录路径并保留本轮产物。无需传入磁盘路径，重复运行不会覆盖旧镜像。
-- [x] 复用 [启动测试](../../tests/boot.sh) 的 15 秒超时和串口断言，先无盘启动，再通过 `--qemu-args` 挂载同一轮创建的 raw 镜像。QEMU 使用 `-global virtio-mmio.force-legacy=false`、`-drive if=none,id=disk0,format=raw,file=<镜像路径>` 和 `-device virtio-blk-device,drive=disk0`。
+- [x] 复用 [启动测试](../../tests/boot.sh) 的 15 秒超时和串口断言，先无盘启动，再通过 `--qemu-args` 挂载同一轮创建的 raw 镜像。QEMU 使用 `-global virtio-mmio.force-legacy=false`、`-drive if=none,id=disk0,format=raw,file=<镜像路径>` 和 `-device virtio-blk-device,drive=disk0,bus=virtio-mmio-bus.0`。
 - [x] 两次启动均正常退出。用 `disk.sha256` 校验整个镜像未改变。当前内核尚未读写磁盘，后续 6.7 再由驱动读取标记。
 
 | 产物 | 用途 |
@@ -165,18 +165,16 @@
 - [x] 跳过禁用设备及禁用总线的子节点，检查单元数、`reg` 长度、零长度、地址溢出、区间重叠和容量上限。页池初始化前拒绝与 RAM 重叠的窗口。
 - **验收**　[合成 DTB 测试](../../tests/fdt.sh) 覆盖上述解析边界。[挂盘测试](../../tests/storage.sh) 用导出的 DTS 统计窗口数，核对内核串口输出 `VirtIO MMIO windows=8`。数量由本轮设备树决定。
 
-#### 6.3 建立内核专用 MMIO 映射
+#### 6.3 建立内核专用 MMIO 映射（已完成）
 
-地址计算、共享页表和访问顺序见 [MMIO 与 VirtIO 设备寄存器](../knowledge/12-mmio-and-virtio.md)。
+- [x] [`sv39_map_mmio()`](../../src/arch/riscv/sv39.c) 在启用分页之前，按设备树顺序将各窗口映射到 `[0x40000000, 0x40200000)`。逐个保留设备起址的页内偏移和原始长度，整段预检 RAM 重叠、虚拟地址冲突和页表页余量。
+- [x] 任务共享根表第 1 项下的映射，仅允许 S 态读写。设备页不归页池管理。地址计算见 [MMIO 与 VirtIO 设备寄存器](../knowledge/12-mmio-and-virtio.md)。
+- **验收**　[Sv39 测试](../../tests/sv39.c) 核对内核和两个任务根页表下的地址及权限，验证用户复制接口拒绝读写、任务销毁后共享映射保持有效。
 
-- [ ] 在 [Sv39 初始化](../../src/arch/riscv/sv39.c) 期间、创建任务页表之前，为候选设备预留独立的内核虚拟地址窗口。检查窗口与内核、页池及已有映射无冲突。按页映射并保留寄存器起址的页内偏移。
-- [ ] QEMU 的设备物理地址位于低 1 GiB，而任务根页表第 0 项属于用户私有分支。窗口应使用其他共享根表项，仅允许 S 态读写，清除 U 和 X。设备物理页不能交给 `page_free()`。
-- **验收**　扩展 [Sv39 测试](../../tests/sv39.c)，分别从内核和两个任务根页表转换同一窗口地址，核对物理地址及权限。销毁任务后内核映射仍有效，用户复制接口拒绝该窗口。
+#### 6.4 探测现代 VirtIO 块设备（已完成）
 
-#### 6.4 探测现代 VirtIO 块设备
-
-- [ ] 将寄存器读写集中在 MMIO 模块。遍历候选窗口，检查 MagicValue、Version 和 DeviceID。首版支持 MMIO 版本 2，选择第一个块设备，跳过空槽及其他设备，禁止写死第一个节点的地址。
-- **验收**　有盘时只识别目标磁盘，无盘时正常启动。用模拟寄存器验证错误魔数、旧版设备和非块设备不会进入初始化流程。
+- [x] [MMIO 访问器](../../src/arch/riscv/mmio.c) 使用带屏障的 32 位读写。[探测函数](../../src/virtio_mmio.c) 按窗口顺序检查对齐、长度、魔数、版本和设备类型，返回首个版本 2 的块设备下标。没有匹配时继续启动。
+- **验收**　[模拟寄存器测试](../../tests/virtio_mmio.c) 验证无效窗口、旧版设备、空槽、非块设备和多个块设备的访问顺序。[挂盘测试](../../tests/storage.sh) 将磁盘接到 QEMU virt 的 0 号总线，当前设备树中该槽排在最后。无盘时输出 `VirtIO block device absent`，挂盘时输出 `VirtIO block device pa=0x10001000 va=0x40007000`。磁盘内容不变。
 
 ### B. 从设备初始化到可靠读写
 
@@ -259,6 +257,7 @@
 
 ```bash
 ./tests/fdt.sh
+./tests/virtio_mmio.sh
 ./tests/user_apps.sh
 ./tests/user_memory.sh
 ./tests/sv39.sh

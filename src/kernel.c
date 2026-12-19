@@ -6,6 +6,7 @@
 #include "kprintf.h"
 #include "page_pool.h"
 #include "task.h"
+#include "virtio_mmio.h"
 
 enum riscv_privilege_mode {
     RISCV_PRIVILEGE_U = 0,
@@ -71,6 +72,12 @@ void kernel_main(unsigned long hart_id, const void *dtb)
         sbi_shutdown();
         return;
     }
+    static struct memory_map mmio;
+    if (!sv39_map_mmio(&info.virtio_mmio, &info.ram, &mmio)) {
+        kprintf("Failed to map VirtIO MMIO windows\n");
+        sbi_shutdown();
+        return;
+    }
     kprintf("Sv39 initialized root=0x%lx\n", (unsigned long)root_address);
     uint64_t satp = sv39_enable(root_address);
     if (satp == 0) {
@@ -79,6 +86,15 @@ void kernel_main(unsigned long hart_id, const void *dtb)
         return;
     }
     kprintf("Sv39 enabled satp=0x%lx\n", (unsigned long)satp);
+
+    size_t disk = virtio_mmio_find_block(&mmio);
+    if (disk < mmio.count) {
+        kprintf("VirtIO block device pa=0x%lx va=0x%lx\n",
+                (unsigned long)info.virtio_mmio.ranges[disk].start,
+                (unsigned long)mmio.ranges[disk].start);
+    } else {
+        kprintf("VirtIO block device absent\n");
+    }
 
     task_manager_run(root_address);
     kprintf("Shutdown.\n");

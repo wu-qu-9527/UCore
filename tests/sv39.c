@@ -3,6 +3,7 @@
 #include "../src/arch/riscv/sv39.h"
 #include "../src/page_pool.h"
 #include "../src/user_layout.h"
+#include "../src/user_memory.h"
 
 enum {
     PAGE = SV39_PAGE_SIZE,
@@ -199,6 +200,75 @@ static void test_translation(void)
     assert(sv39_unmap(root, top));
 }
 
+static void check_mmio(uintptr_t root, uintptr_t va, uintptr_t expected)
+{
+    uintptr_t pa;
+    unsigned int flags;
+    assert(sv39_translate(root, va, &pa, &flags));
+    assert(pa == expected && flags == RW);
+}
+
+static void test_mmio(uintptr_t root)
+{
+    struct memory_map memory = {.ranges = {{0x80000001, 0x88000000}}, .count = 1};
+    struct memory_map devices = {0};
+    struct memory_map mapped = {0};
+    size_t before = page_pool_available();
+    assert(sv39_map_mmio(&devices, &memory, &mapped) && mapped.count == 0);
+
+    /* 第二个窗口无效时，第一个窗口也不能提前写入。 */
+    devices.count = 2;
+    devices.ranges[0] = (struct memory_range){0x10001004, 0x10002010};
+    devices.ranges[1] = (struct memory_range){0x80000000, 0x80000001};
+    assert(!sv39_map_mmio(&devices, &memory, &mapped));
+    devices.ranges[1] = (struct memory_range){0, MEGA};
+    assert(!sv39_map_mmio(&devices, &memory, &mapped));
+    devices.ranges[1] = (struct memory_range){UINTPTR_MAX - 1, UINTPTR_MAX};
+    assert(!sv39_map_mmio(&devices, &memory, &mapped));
+    assert(page_pool_available() == before && entry_at(root, GIGA, 1) == 0);
+
+    devices.ranges[1] = (struct memory_range){0x10008000, 0x10009000};
+    /* 没有空闲页可建 0 级表时，内核根表也应保持原样。 */
+    uintptr_t held[sizeof(ram) / PAGE];
+    for (size_t i = 0; i < before; ++i) {
+        held[i] = page_alloc();
+        assert(held[i] != 0);
+    }
+    assert(!sv39_map_mmio(&devices, &memory, &mapped));
+    assert(mapped.count == 0 && entry_at(root, GIGA, 1) == 0);
+    for (size_t i = before; i > 0; --i) {
+        assert(page_free(held[i - 1]));
+    }
+
+    assert(sv39_map(root, GIGA + 2 * PAGE, 0x3000, RW));
+    assert(!sv39_map_mmio(&devices, &memory, &mapped));
+    assert(entry_at(root, GIGA, 0) == 0);
+    check_mmio(root, GIGA + 2 * PAGE, 0x3000);
+    assert(sv39_unmap(root, GIGA + 2 * PAGE));
+    assert(sv39_map_mmio(&devices, &memory, &mapped));
+    assert(mapped.count == 2 && page_pool_available() == before - 1);
+    assert(mapped.ranges[0].start == GIGA + 4 && mapped.ranges[0].end == GIGA + PAGE + 16);
+    assert(mapped.ranges[1].start == GIGA + 2 * PAGE && mapped.ranges[1].end == GIGA + 3 * PAGE);
+    check_mmio(root, GIGA + PAGE + 15, 0x1000200f);
+
+    struct address_space users[2] = {0};
+    unsigned char byte = 0;
+    for (size_t i = 0; i < 2; ++i) {
+        users[i].root = sv39_init_user(i);
+        assert(users[i].root != 0);
+        check_mmio(users[i].root, mapped.ranges[0].start, 0x10001004);
+        check_mmio(users[i].root, mapped.ranges[1].start + 8, 0x10008008);
+        assert(!copy_from_user(&users[i], &byte, mapped.ranges[0].start, 1));
+        assert(!copy_to_user(&users[i], mapped.ranges[0].start, &byte, 1));
+        assert(!sv39_unmap(users[i].root, GIGA));
+    }
+    sv39_unmap_user(0);
+    check_mmio(users[1].root, GIGA + 4, 0x10001004);
+    sv39_unmap_user(1);
+    check_mmio(root, GIGA + 4, 0x10001004);
+    assert(page_pool_available() == before - 1);
+}
+
 static void test_boot_mappings(void)
 {
     uintptr_t root = sv39_init();
@@ -215,6 +285,7 @@ static void test_boot_mappings(void)
     }
     assert(entry_at(root, pool + sizeof(ram), 0) == 0);
     assert(!sv39_map(root, pool + PAGE, 0, RW));
+    test_mmio(root);
 }
 
 static const unsigned char code_bytes[PAGE + 1] = {0x13, [PAGE - 1] = 0xcd, [PAGE] = 0xab};
