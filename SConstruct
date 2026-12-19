@@ -100,3 +100,13 @@ fault_images = env.Object("build/tests/user_images.o", "src/user_images.S",
 env.Depends(fault_images, fault_apps)
 fault_kernel = env.Program("build/tests/faults.elf", [*objects, fault_images])
 env.Depends(fault_kernel, linker_script)
+
+# Run the console write probe in both user address spaces.
+write_probe = env.Object("build/tests/user_write.o", "tests/user_write.c")
+write_app = app_env.Program("build/tests/user_write.elf", [*app_support, write_probe])
+app_env.Depends(write_app, app_linker_script)
+write_images = env.Object("build/tests/write_images.o", "src/user_images.S",
+                          ASPPFLAGS=compile_flags + ["-DUSER_WRITE_TEST"])
+env.Depends(write_images, write_app)
+write_kernel = env.Program("build/tests/write.elf", [*objects, write_images])
+env.Depends(write_kernel, linker_script)

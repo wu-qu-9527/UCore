@@ -28,9 +28,9 @@ static inline long sbi_call(unsigned long extension, unsigned long function,
     return (long)a0;
 }
 
-void sbi_console_write_byte(unsigned char ch)
+long sbi_console_write_byte(unsigned char ch)
 {
-    sbi_call(SBI_DEBUG_CONSOLE, SBI_CONSOLE_WRITE_BYTE, ch, 0);
+    return sbi_call(SBI_DEBUG_CONSOLE, SBI_CONSOLE_WRITE_BYTE, ch, 0);
 }
 
 long sbi_set_timer(uint64_t deadline)

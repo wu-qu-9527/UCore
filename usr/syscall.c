@@ -1,31 +1,36 @@
 #include "../src/syscall_ids.h"
 #include "syscall.h"
 
-long user_syscall(unsigned long number, unsigned long argument);
+long user_syscall(unsigned long number, unsigned long arg0, unsigned long arg1);
+
+long user_write(const void *buffer, size_t size)
+{
+    return user_syscall(USER_SYS_WRITE, (unsigned long)buffer, size);
+}
 
 long user_putchar(unsigned char ch)
 {
-    return user_syscall(USER_SYS_CONSOLE_PUTCHAR, ch);
+    return user_syscall(USER_SYS_CONSOLE_PUTCHAR, ch, 0);
 }
 
 void user_exit(unsigned long status)
 {
-    user_syscall(USER_SYS_EXIT, status);
+    user_syscall(USER_SYS_EXIT, status, 0);
     for (;;) {
     }
 }
 
 long user_sleep(unsigned long seconds)
 {
-    return user_syscall(USER_SYS_SLEEP, seconds);
+    return user_syscall(USER_SYS_SLEEP, seconds, 0);
 }
 
 void user_yield(void)
 {
-    user_syscall(USER_SYS_YIELD, 0);
+    user_syscall(USER_SYS_YIELD, 0, 0);
 }
 
 long user_shutdown(void)
 {
-    return user_syscall(USER_SYS_SHUTDOWN, 0);
+    return user_syscall(USER_SYS_SHUTDOWN, 0, 0);
 }

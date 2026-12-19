@@ -59,12 +59,12 @@ add_after_call:
 
 ## 从 `call` 到 `ecall`
 
-在 `usr/user_ecall.S` 中，`user_syscall(number, argument)` 先按 C 调用约定收到 `a0 = number` 和 `a1 = argument`。汇编再用 `mv a7, a0` 和 `mv a0, a1` 把值摆到 UCore 系统调用要求的位置，然后执行 `ecall`。 [用户系统调用入口](../../usr/user_ecall.S) · [UCore 系统调用编号](../../src/syscall_ids.h)
+在 `usr/user_ecall.S` 中，`user_syscall(number, arg0, arg1)` 先按 C 调用约定收到 `a0 = number`、`a1 = arg0` 和 `a2 = arg1`。汇编再用 `mv a7, a0`、`mv a0, a1` 和 `mv a1, a2` 把值摆到 UCore 系统调用要求的位置，然后执行 `ecall`。 [用户系统调用入口](../../usr/user_ecall.S) · [UCore 系统调用编号](../../src/syscall_ids.h)
 
 | 调用边界 | 参数如何传入 | 执行完怎样继续 |
 | --- | --- | --- |
 | 普通 C 函数调用 | 参数依次放到 `a0`–`a7`，必要时用栈。 | `ret` 跳到 `ra`，常见单值结果在 `a0`。 |
-| UCore 用户系统调用 | `a7` 是调用号，`a0` 是参数。 | 对可返回的调用，内核把结果写入保存的 `a0`，再用 `sret` 回到用户 `ecall` 的下一条指令。 |
+| UCore 用户系统调用 | `a7` 是调用号，`a0` 和 `a1` 是参数。 | 对可返回的调用，内核把结果写入保存的 `a0`，再用 `sret` 回到用户 `ecall` 的下一条指令。 |
 | 内核调用 OpenSBI | `a7` 是扩展编号，`a6` 是功能编号，参数用 `a0`–`a5`。 | 固件用 `mret` 回到内核，`a0` 返回状态码，`a1` 返回结果。 |
 
 定时器中断可以发生在任意指令处，此时 `a` 和 `t` 寄存器也可能还有有效值。UCore 的汇编 trap 入口保存被打断的通用寄存器、`sepc` 和 `sstatus`，之后才调用 C 的 `trap_handle()`。这份 trap frame 用于恢复被打断的指令流。 [Trap 入口](../../src/arch/riscv/trap.S) · [中断的来源和调度](09-timer-trap-privilege.md) · [SBI 寄存器约定](https://docs.riscv.org/reference/sbi/v3.0/binary-encoding.html)

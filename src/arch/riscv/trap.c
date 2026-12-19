@@ -1,11 +1,14 @@
 #include "../../kprintf.h"
 #include "../../syscall_ids.h"
 #include "../../task.h"
+#include "../../user_memory.h"
 #include "sbi.h"
+#include "sv39.h"
 #include "timer.h"
 #include "trap.h"
 #include "trap_frame.h"
 
+#include <limits.h>
 #include <stdbool.h>
 
 /* On RV64, bit 63 of scause distinguishes interrupts from exceptions. */
@@ -19,6 +22,42 @@ enum {
 };
 
 void supervisor_trap_vector(void);
+
+static long sys_write(uintptr_t address, size_t size)
+{
+    if (size == 0) {
+        return 0;
+    }
+    if (size > LONG_MAX || size - 1 > UINTPTR_MAX - address) {
+        return -1;
+    }
+
+    const struct address_space *space = task_current_space();
+    unsigned char buffer[128];
+    size_t written = 0;
+    while (written < size) {
+        /* 每次只复制当前页的数据，下一页无效时仍能输出本页的有效前缀。 */
+        uintptr_t current = address + written;
+        size_t page_left = SV39_PAGE_SIZE - (current & (SV39_PAGE_SIZE - 1));
+        size_t bytes = size - written;
+        if (bytes > sizeof(buffer)) {
+            bytes = sizeof(buffer);
+        }
+        if (bytes > page_left) {
+            bytes = page_left;
+        }
+        if (!copy_from_user(space, buffer, current, bytes)) {
+            return written ? (long)written : -1;
+        }
+        for (size_t i = 0; i < bytes; ++i) {
+            if (sbi_console_write_byte(buffer[i]) != 0) {
+                return written ? (long)written : -1;
+            }
+            ++written;
+        }
+    }
+    return (long)written;
+}
 
 /* Return true to end user_run() with the status stored in frame->a0. */
 bool trap_handle(struct trap_frame *frame)
@@ -65,6 +104,9 @@ bool trap_handle(struct trap_frame *frame)
             kprintf("Shutdown.\n");
             sbi_shutdown();
             frame->a0 = (uintptr_t)-1;
+            return false;
+        case USER_SYS_WRITE:
+            frame->a0 = (uintptr_t)sys_write(frame->a0, frame->a1);
             return false;
         default:
             frame->a0 = (uintptr_t)-1;

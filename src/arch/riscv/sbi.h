@@ -3,8 +3,8 @@
 
 #include <stdint.h>
 
-/* Write one byte through the SBI Debug Console extension. */
-void sbi_console_write_byte(unsigned char ch);
+/* Write one byte through the SBI Debug Console extension and return SBI status. */
+long sbi_console_write_byte(unsigned char ch);
 
 /* Set the absolute timer deadline in time-counter ticks and return SBI status. */
 long sbi_set_timer(uint64_t deadline);

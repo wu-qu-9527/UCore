@@ -35,6 +35,11 @@ static _Alignas(16) unsigned char kernel_stacks[USER_TASK_COUNT][TASK_KERNEL_STA
 static struct task_context manager_context;
 static struct task *running_task;
 
+const struct address_space *task_current_space(void)
+{
+    return running_task ? &running_task->space : NULL;
+}
+
 static _Noreturn void task_start(void)
 {
     struct task *task = running_task;

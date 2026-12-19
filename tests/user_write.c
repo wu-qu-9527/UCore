@@ -1,0 +1,39 @@
+#include "../src/user_layout.h"
+#include "../usr/syscall.h"
+
+#include <stdint.h>
+
+enum { PAGE = 4096 };
+static _Alignas(PAGE) unsigned char pages[2 * PAGE];
+
+void user_main(void)
+{
+    if (user_write(NULL, 0) != 0 || user_write(NULL, 1) != -1 ||
+        user_write((void *)USER_STACK_GUARD, 1) != -1 ||
+        user_write((void *)0x80200000, 1) != -1 ||
+        user_write((void *)UINTPTR_MAX, 2) != -1 ||
+        user_write(pages, SIZE_MAX) != -1) {
+        user_exit(1);
+    }
+
+    /* Cross a page boundary, then a kernel buffer boundary. Include a NUL byte. */
+    unsigned char *start = pages + PAGE - 2;
+    start[0] = 'W';
+    start[1] = 0;
+    for (size_t i = 2; i < 132; ++i) {
+        start[i] = 'x';
+    }
+    start[132] = '\n';
+    if (user_write(start, 133) != 133) {
+        user_exit(2);
+    }
+
+    /* The page after this final BSS page is unmapped. */
+    pages[sizeof(pages) - 2] = 'P';
+    pages[sizeof(pages) - 1] = '\n';
+    if (user_write(pages + sizeof(pages) - 2, 4) != 2 ||
+        user_write("ok\n", 3) != 3) {
+        user_exit(3);
+    }
+    user_exit(0);
+}

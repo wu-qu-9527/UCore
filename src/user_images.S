@@ -10,6 +10,9 @@ user_\name\()_elf_end:
 #ifdef USER_FAULT_TEST
     embed_app print_a, build/tests/write_rodata.elf
     embed_app print_b, build/tests/read_guard.elf
+#elif defined(USER_WRITE_TEST)
+    embed_app print_a, build/tests/user_write.elf
+    embed_app print_b, build/tests/user_write.elf
 #else
     embed_app print_a, build/usr/print_a.elf
     embed_app print_b, build/usr/print_b.elf

@@ -1,6 +1,11 @@
 #ifndef UCORE_USER_SYSCALL_H
 #define UCORE_USER_SYSCALL_H
 
+#include <stddef.h>
+
+/* Write exactly size bytes unless interrupted by an error. Return the count or -1. */
+long user_write(const void *buffer, size_t size);
+
 /* Write one byte to the console. */
 long user_putchar(unsigned char ch);
 

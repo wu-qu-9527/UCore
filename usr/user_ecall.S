@@ -6,6 +6,7 @@ user_syscall:
     # Translate the C arguments to the user system call ABI.
     mv a7, a0
     mv a0, a1
+    mv a1, a2
     ecall
     ret
     .size user_syscall, . - user_syscall
