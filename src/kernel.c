@@ -36,67 +36,81 @@ static void print_privilege_mode(enum riscv_privilege_mode mode)
     kprintf("Privilege mode: %s\n", name);
 }
 
-void kernel_main(unsigned long hart_id, const void *dtb)
+static _Noreturn void panic(const char *message)
 {
-    (void)hart_id;
-    /* OpenSBI hands control to this kernel in S-mode. */
-    print_privilege_mode(RISCV_PRIVILEGE_S);
+    kprintf("Kernel panic: %s\n", message);
+    sbi_shutdown();
 
-    /* 启动栈只有 4 KiB，设备树解析结果和可用内存表放在 .bss 中。 */
-    static struct fdt_info info;
+    /* 固件拒绝关机时，不能继续使用初始化不完整的内核。 */
+    for (;;) {
+        asm volatile("wfi");
+    }
+}
+
+static void init_memory(const struct fdt_info *info)
+{
     static struct memory_map usable;
-    if (!fdt_parse(dtb, &info)) {
-        kprintf("Failed to parse the device tree\n");
-        sbi_shutdown();
-        return;
+    if (!boot_memory_build(&info->ram, &info->reserved, &usable)) {
+        panic("Failed to discover usable RAM from the device tree");
     }
-    if (!boot_memory_build(&info.ram, &info.reserved, &usable)) {
-        kprintf("Failed to discover usable RAM from the device tree\n");
-        sbi_shutdown();
-        return;
-    }
-    kprintf("VirtIO MMIO windows=%lu\n", (unsigned long)info.virtio_mmio.count);
+    kprintf("VirtIO MMIO windows=%lu\n", (unsigned long)info->virtio_mmio.count);
 
-    /* boot_memory_build 成功后，usable 非空，区间有序、互不重叠且页对齐，已排除零地址页。 */
     if (!page_pool_init(&usable)) {
-        kprintf("Failed to initialize the physical page pool\n");
-        sbi_shutdown();
-        return;
+        panic("Failed to initialize the physical page pool");
     }
     kprintf("Physical page pool initialized pages=%lu\n", (unsigned long)page_pool_available());
+}
 
-    trap_init();
-    uintptr_t root_address = sv39_init();
-    if (root_address == 0) {
-        kprintf("Failed to map the kernel and physical page pool\n");
-        sbi_shutdown();
-        return;
+/* 启用分页前建立共享映射，返回任务调度器切回内核时使用的根页表物理地址。 */
+static uintptr_t init_paging(const struct fdt_info *info, struct memory_map *mmio)
+{
+    uintptr_t root = sv39_init();
+    if (root == 0) {
+        panic("Failed to map the kernel and physical page pool");
     }
-    static struct memory_map mmio;
-    if (!sv39_map_mmio(&info.virtio_mmio, &info.ram, &mmio)) {
-        kprintf("Failed to map VirtIO MMIO windows\n");
-        sbi_shutdown();
-        return;
+    if (!sv39_map_mmio(&info->virtio_mmio, &info->ram, mmio)) {
+        panic("Failed to map VirtIO MMIO windows");
     }
-    kprintf("Sv39 initialized root=0x%lx\n", (unsigned long)root_address);
-    uint64_t satp = sv39_enable(root_address);
+    kprintf("Sv39 initialized root=0x%lx\n", (unsigned long)root);
+
+    uint64_t satp = sv39_enable(root);
     if (satp == 0) {
-        kprintf("Failed to enable Sv39\n");
-        sbi_shutdown();
-        return;
+        panic("Failed to enable Sv39");
     }
     kprintf("Sv39 enabled satp=0x%lx\n", (unsigned long)satp);
+    return root;
+}
 
-    size_t disk = virtio_mmio_find_block(&mmio);
-    if (disk < mmio.count) {
+static void init_devices(const struct fdt_info *info, const struct memory_map *mmio)
+{
+    size_t disk = virtio_mmio_find_block(mmio);
+    if (disk < mmio->count) {
         kprintf("VirtIO block device pa=0x%lx va=0x%lx\n",
-                (unsigned long)info.virtio_mmio.ranges[disk].start,
-                (unsigned long)mmio.ranges[disk].start);
+                (unsigned long)info->virtio_mmio.ranges[disk].start,
+                (unsigned long)mmio->ranges[disk].start);
     } else {
         kprintf("VirtIO block device absent\n");
     }
+}
 
-    task_manager_run(root_address);
+void kernel_main(unsigned long hart_id, const void *dtb)
+{
+    (void)hart_id;
+    print_privilege_mode(RISCV_PRIVILEGE_S);
+
+    /* 启动栈只有 4 KiB，设备树解析结果和区间表放在 .bss 中。 */
+    static struct fdt_info info;
+    static struct memory_map mmio;
+    if (!fdt_parse(dtb, &info)) {
+        panic("Failed to parse the device tree");
+    }
+
+    init_memory(&info);
+    trap_init();
+    uintptr_t root = init_paging(&info, &mmio);
+    init_devices(&info, &mmio);
+    task_manager_run(root);
+
     kprintf("Shutdown.\n");
     sbi_shutdown();
 }
