@@ -25,6 +25,11 @@ void user_exit(unsigned long status)
     }
 }
 
+long user_getpid(void)
+{
+    return user_syscall(USER_SYS_GETPID, 0, 0);
+}
+
 long user_sleep(unsigned long seconds)
 {
     return user_syscall(USER_SYS_SLEEP, seconds, 0);

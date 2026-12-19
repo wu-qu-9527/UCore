@@ -90,12 +90,11 @@ bool trap_handle(struct trap_frame *frame)
             return false;
         case USER_SYS_EXIT:
             return true;
+        case USER_SYS_GETPID:
+            frame->a0 = task_current_pid();
+            return false;
         case USER_SYS_SLEEP:
-            frame->a0 = (uintptr_t)timer_sleep(frame->a0);
-            /* Sleep temporarily uses the same SBI timer. Restore the slice deadline. */
-            if (timer_resume_slice() != 0) {
-                task_yield();
-            }
+            frame->a0 = (uintptr_t)task_sleep(frame->a0);
             return false;
         case USER_SYS_YIELD:
             frame->a0 = 0;

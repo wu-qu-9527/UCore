@@ -54,7 +54,7 @@ asm volatile("csrr %0, scause\n" : "=r"(cause));
 
 ### 定时器的寄存器输入和立即数输入
 
-`read_time()` 使用 `asm volatile("rdtime %0\n" : "=r"(now));` 读取 RV64 的 `time` 计数器。`timer_wait()` 用 `csrrc %0, sstatus, %1` 将原 `sstatus` 写到 `previous_status`，同时按 `%1` 中的掩码清除 `SIE`。`csrs sie, %0` 和 `csrc sie, %0` 分别用寄存器掩码置位和清除 `STIE`。退出时，`csrs sstatus, %0` 使用 `"r"(previous_status & SSTATUS_SIE)` 恢复进入函数时的 `SIE` 状态。 [UCore `timer.c`](../../src/arch/riscv/timer.c) · [RISC-V 计数器](https://docs.riscv.org/reference/isa/v20260120/unpriv/counters.html)
+`timer_now()` 使用 `asm volatile("rdtime %0\n" : "=r"(now));` 读取 RV64 的 `time` 计数器。`timer_wait_until()` 用 `csrrc %0, sstatus, %1` 将原 `sstatus` 写到 `previous_status`，同时按 `%1` 中的掩码清除 `SIE`。`csrs sie, %0` 和 `csrc sie, %0` 分别用寄存器掩码置位和清除 `STIE`。退出时，`csrs sstatus, %0` 使用 `"r"(previous_status & SSTATUS_SIE)` 恢复进入函数时的 `SIE` 状态。 [UCore `timer.c`](../../src/arch/riscv/timer.c) · [RISC-V 计数器](https://docs.riscv.org/reference/isa/v20260120/unpriv/counters.html)
 
 ```c
 asm volatile("wfi\n\t"

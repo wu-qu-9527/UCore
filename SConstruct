@@ -104,7 +104,7 @@ fault_kernel = env.Program("build/tests/faults.elf", [*objects, fault_images])
 env.Depends(fault_kernel, linker_script)
 
 # Run each user probe in both user address spaces.
-for name in ("write", "brk", "malloc"):
+for name in ("write", "brk", "malloc", "sleep"):
     probe = env.Object(f"build/tests/user_{name}.o", f"tests/user_{name}.c")
     app = app_env.Program(f"build/tests/user_{name}.elf", [*app_support, probe])
     app_env.Depends(app, app_linker_script)

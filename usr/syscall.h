@@ -16,6 +16,9 @@ long user_putchar(unsigned char ch);
 /* Terminate the user program with the requested exit status. */
 void user_exit(unsigned long status) __attribute__((noreturn));
 
+/* Return the current task ID. */
+long user_getpid(void);
+
 /* Sleep for whole seconds and return zero or a negative error. */
 long user_sleep(unsigned long seconds);
 
