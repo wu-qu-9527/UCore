@@ -24,7 +24,10 @@ def fail(message, process=None):
 qemu, bios = sys.argv[1:3]
 parser = argparse.ArgumentParser(prog="tests/boot.sh")
 parser.add_argument("memory_mib", nargs="?", type=int, default=128)
-memory_mib = parser.parse_args(sys.argv[3:]).memory_mib
+parser.add_argument("--qemu-args", nargs=argparse.REMAINDER, default=[],
+                    help="append the remaining arguments to QEMU for device tests")
+args = parser.parse_args(sys.argv[3:])
+memory_mib = args.memory_mib
 if memory_mib <= 0:
     parser.error("memory_mib must be positive")
 
@@ -37,6 +40,7 @@ command = [
     qemu, "-machine", "virt", "-bios", bios, "-smp", "1", "-m", str(memory_mib),
     "-icount", "shift=8",
     "-display", "none", "-serial", "stdio", "-monitor", "none", "-kernel", str(kernel),
+    *args.qemu_args,
 ]
 try:
     result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
