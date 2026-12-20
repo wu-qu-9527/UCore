@@ -56,3 +56,14 @@ void fd_inherit(struct fd_table *empty, const struct fd_table *parent)
         }
     }
 }
+
+bool fd_install_console(struct fd_table *empty)
+{
+    if (fd_allocate(empty, CONSOLE, FD_READ) != 0 ||
+        fd_allocate(empty, CONSOLE, FD_WRITE) != 1 ||
+        fd_allocate(empty, CONSOLE, FD_WRITE) != 2) {
+        fd_close_all(empty);
+        return false;
+    }
+    return true;
+}

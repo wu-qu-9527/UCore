@@ -11,6 +11,7 @@ long task_exec(struct trap_frame *frame, uintptr_t name);
 long task_waitpid(long pid, uintptr_t status);
 
 /* Borrow the running task's address space while handling a user trap. */
+struct fd_table *task_files(void);
 struct address_space *task_current_space(void);
 
 /* Run ready user tasks in round-robin order until all have exited. */

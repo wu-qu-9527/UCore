@@ -1,3 +1,4 @@
+#include "../../fd.h"
 #include "../../address_space.h"
 #include "../../kprintf.h"
 #include "../../syscall_ids.h"
@@ -122,6 +123,9 @@ bool trap_handle(struct trap_frame *frame)
             return false;
         case USER_SYS_BRK:
             frame->a0 = address_space_brk(task_current_space(), frame->a0);
+            return false;
+        case USER_SYS_CLOSE:
+            frame->a0 = fd_close(task_files(), (long)frame->a0);
             return false;
         case USER_SYS_WRITE:
             frame->a0 = (uintptr_t)sys_write(frame->a0, frame->a1);

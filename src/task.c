@@ -6,6 +6,7 @@
 #include "arch/riscv/timer.h"
 #include "arch/riscv/trap.h"
 #include "arch/riscv/trap_frame.h"
+#include "fd.h"
 #include "kmalloc.h"
 #include "kprintf.h"
 #include "list.h"
@@ -44,6 +45,7 @@ struct task {
     enum task_state state;
     uintptr_t entry;
     struct address_space space;
+    struct fd_table files;
     long exit_status;
 };
 
@@ -55,6 +57,11 @@ static struct task *tasks[USER_TASK_LIMIT];
 static unsigned long next_pid = 1;
 static struct task_context manager_context;
 static struct task *running_task;
+
+struct fd_table *task_files(void)
+{
+    return &running_task->files;
+}
 
 struct address_space *task_current_space(void)
 {
@@ -107,6 +114,7 @@ long task_sleep(uint64_t seconds)
 /* 退出时先归还页表、数据页和内核栈。父进程读取状态后才释放控制块。 */
 static void release_memory(struct task *task)
 {
+    fd_close_all(&task->files);
     address_space_destroy(&task->space);
     kfree(task->kernel_stack);
     task->kernel_stack = NULL;
@@ -164,7 +172,8 @@ static bool task_create(const struct user_app *app)
     if (task == NULL) {
         return false;
     }
-    if (!address_space_init(&task->space, sv39_free_slot(), &image)) {
+    if (!fd_install_console(&task->files) ||
+        !address_space_init(&task->space, sv39_free_slot(), &image)) {
         release_memory(task);
         kfree(task);
         return false;

@@ -58,3 +58,8 @@ long user_shutdown(void)
 {
     return user_syscall(USER_SYS_SHUTDOWN, 0, 0, 0);
 }
+
+long user_close(long fd)
+{
+    return user_syscall(USER_SYS_CLOSE, fd, 0, 0);
+}
