@@ -88,6 +88,9 @@ bool trap_handle(struct trap_frame *frame)
         case USER_SYS_BRK:
             frame->a0 = address_space_brk(task_current_space(), frame->a0);
             return false;
+        case USER_SYS_OPEN:
+            frame->a0 = sys_open(frame->a0, frame->a1);
+            return false;
         case USER_SYS_CLOSE:
             frame->a0 = fd_close(task_files(), (long)frame->a0);
             return false;

@@ -8,6 +8,7 @@ enum {
     USER_SYS_SLEEP = 2,
     USER_SYS_SHUTDOWN = 3,
     USER_SYS_YIELD = 4,
+    USER_SYS_OPEN = 56,
     USER_SYS_CLOSE = 57,
     USER_SYS_WRITE = 64,
     USER_SYS_GETPID = 172,

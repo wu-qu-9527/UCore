@@ -142,3 +142,19 @@ for phase in ("write", "read"):
     kernel_image = env.Program(f"build/tests/persist_{phase}.elf",
                                [*common_objects, user_apps, storage_main, probe])
     env.Depends(kernel_image, linker_script)
+
+# An explicit kernel target embeds one initial user program.
+def single_app(name, source):
+    obj = env.Object(f"build/usr/{name}.o", source)
+    app = app_env.Program(f"build/usr/{name}.elf", [*app_support, obj])
+    app_env.Depends(app, app_linker_script)
+    images = env.Object(f"build/{name}_image.o", "src/initial_app.S",
+                        ASPPFLAGS=compile_flags + [f"-DINITIAL_APP={name}"])
+    env.Depends(images, app)
+    registry = env.Object(f"build/{name}_apps.o", "src/user_apps.c",
+                          CPPDEFINES=[("INITIAL_APP", name)])
+    target = env.Program(f"build/{name}.elf", [*objects, images, registry])
+    env.Depends(target, linker_script)
+
+
+single_app("files", "tests/files.c")

@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 struct ucfs *root_fs(void);
+long sys_open(uintptr_t name, unsigned long flags);
 long sys_write(long fd, uintptr_t address, size_t size);
 
 #endif

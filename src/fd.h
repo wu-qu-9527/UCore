@@ -4,7 +4,10 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-enum { FD_LIMIT = 16, FD_READ = 1, FD_WRITE = 2 };
+#include "open_flags.h"
+#include "ucfs_format.h"
+
+enum { FD_LIMIT = 16 };
 enum file_kind { CONSOLE, REGULAR };
 
 /* fd 只属于一个进程。fork 后父子表项指向同一个对象，共享文件偏移。 */
@@ -13,7 +16,7 @@ struct open_file {
     enum file_kind kind;
     unsigned int mode;
     size_t offset;
-    char name[32];
+    char name[NAME_SIZE];
 };
 
 struct fd_table {

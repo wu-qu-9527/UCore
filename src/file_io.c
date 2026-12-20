@@ -1,3 +1,4 @@
+#include "memory.h"
 #include "ucfs.h"
 #include "file_io.h"
 #include "arch/riscv/sbi.h"
@@ -52,4 +53,29 @@ struct ucfs *root_fs(void)
 {
     static struct ucfs root;
     return &root;
+}
+
+long sys_open(uintptr_t address, unsigned long flags)
+{
+    struct ucfs *fs = root_fs();
+    unsigned int mode = flags & (FD_READ | FD_WRITE);
+    char name[NAME_SIZE];
+    if (!fs->mounted || !mode || (flags & ~(unsigned long)(FD_READ | FD_WRITE | FD_CREATE)) ||
+        ((flags & FD_CREATE) && !(mode & FD_WRITE)) ||
+        ((mode & FD_WRITE) && !ucfs_writable(fs)) ||
+        !copy_user_name(task_current_space(), name, address)) {
+        return -1;
+    }
+    /* 先占用槽位，避免表满时在磁盘上留下无法打开的新文件。 */
+    struct fd_table *files = task_files();
+    int fd = fd_allocate(files, REGULAR, mode);
+    if (fd < 0) {
+        return -1;
+    }
+    if (ucfs_size(fs, name) < 0 && (!(flags & FD_CREATE) || !ucfs_create(fs, name))) {
+        fd_close(files, fd);
+        return -1;
+    }
+    memcpy(fd_get(files, fd)->name, name, strlen(name) + 1);
+    return fd;
 }

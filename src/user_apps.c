@@ -21,7 +21,16 @@ extern const unsigned char user_test_a_elf_start[], user_test_a_elf_end[];
 extern const unsigned char user_test_b_elf_start[], user_test_b_elf_end[];
 #endif
 
+#ifdef INITIAL_APP
+#define STRINGIFY_VALUE(x) #x
+#define STRINGIFY(x) STRINGIFY_VALUE(x)
+extern const unsigned char initial_start[], initial_end[];
+#endif
+
 const struct user_app user_apps[] = {
+#ifdef INITIAL_APP
+    {STRINGIFY(INITIAL_APP), initial_start, initial_end},
+#endif
 #ifdef USER_TEST
     {"test_a", user_test_a_elf_start, user_test_a_elf_end},
     {"test_b", user_test_b_elf_start, user_test_b_elf_end},
