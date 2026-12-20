@@ -202,5 +202,19 @@ int main(void)
     test_read();
     test_other_address_space();
     test_write();
+
+    char name[NAME_SIZE];
+    uintptr_t end = BASE + PAGE;
+    assert(copy_to_user(&space, end - 2, "abcd", 5));
+    assert(copy_user_name(&space, name, end - 2) && !strcmp(name, "abcd"));
+    assert(copy_to_user(&space, BASE, "a/b", 4));
+    assert(!copy_user_name(&space, name, BASE) && !copy_user_name(&space, name, BASE + 3));
+    char *tail = (char *)pages[3] + PAGE - NAME_SIZE;
+    memset(tail, 'a', NAME_SIZE);
+    assert(!copy_user_name(&space, name, BASE + 4 * PAGE - NAME_SIZE));
+    assert(!copy_user_name(&space, name, BASE + 4 * PAGE - 2));
+    tail[NAME_SIZE - 1] = 0;
+    assert(copy_user_name(&space, name, BASE + 4 * PAGE - NAME_SIZE));
+    assert(!copy_user_name(&space, name, UINTPTR_MAX));
     return 0;
 }

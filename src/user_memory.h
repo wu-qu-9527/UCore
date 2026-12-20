@@ -1,6 +1,7 @@
 #ifndef UCORE_USER_MEMORY_H
 #define UCORE_USER_MEMORY_H
 
+#include "ucfs_format.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -16,5 +17,7 @@ bool copy_from_user(const struct address_space *space, void *destination,
                     uintptr_t source, size_t size);
 bool copy_to_user(const struct address_space *space, uintptr_t destination,
                   const void *source, size_t size);
+
+bool copy_user_name(const struct address_space *space, char name[NAME_SIZE], uintptr_t source);
 
 #endif

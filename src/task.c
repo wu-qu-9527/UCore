@@ -209,20 +209,13 @@ long task_fork(const struct trap_frame *frame)
 
 static const struct user_app *find_app(uintptr_t name)
 {
-    /* 按字节读取到结尾，允许字符串恰好结束在页末。 */
-    char buffer[32];
-    for (size_t i = 0; i < sizeof(buffer); ++i) {
-        if (name > UINTPTR_MAX - i ||
-            !copy_from_user(&running_task->space, &buffer[i], name + i, 1)) {
-            return NULL;
-        }
-        if (buffer[i] == 0) {
-            for (size_t j = 0; user_apps[j].name != NULL; ++j) {
-                if (strlen(user_apps[j].name) == i && memcmp(buffer, user_apps[j].name, i) == 0) {
-                    return &user_apps[j];
-                }
-            }
-            break;
+    char buffer[NAME_SIZE];
+    if (!copy_user_name(&running_task->space, buffer, name)) {
+        return NULL;
+    }
+    for (size_t i = 0; user_apps[i].name; ++i) {
+        if (!memcmp(buffer, user_apps[i].name, strlen(user_apps[i].name) + 1)) {
+            return &user_apps[i];
         }
     }
     return NULL;
