@@ -1,5 +1,6 @@
 #include "line.h"
 #include "syscall.h"
+#include "../src/syscall_ids.h"
 #include <stdbool.h>
 
 long user_write_all(long fd, const void *data, size_t size)
@@ -18,7 +19,6 @@ long user_write_all(long fd, const void *data, size_t size)
 
 long user_read_line(char *line, size_t capacity)
 {
-    static bool after_cr;
     size_t length = 0;
     bool discard = false;
     if (!line || !capacity) {
@@ -29,10 +29,8 @@ long user_read_line(char *line, size_t capacity)
         if (user_read(0, &c, 1) != 1) {
             return -1;
         }
-        bool skip = after_cr && c == '\n';
-        after_cr = c == '\r';
-        if (skip) {
-            continue;
+        if (c == '\r' && user_syscall(USER_SYS_SKIP_LF, 0, 0, 0) < 0) {
+            return -1;
         }
         if (c == '\r' || c == '\n') {
             if (user_write_all(1, "\n", 1)) {

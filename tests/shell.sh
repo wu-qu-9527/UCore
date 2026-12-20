@@ -21,6 +21,7 @@ with qemu("build/shell.elf", "build/shell-nodisk.log") as guest:
 PY
 ./build.sh build/disk/hello build/disk/fault build/disk/status build/disk/ask build/disk/save build/disk/show
 work=$(mktemp -d build/shell.XXXXXXXX)
+echo "Shell test directory: $work"
 cc -std=c11 -Wall -Wextra -O2 tools/mkfs.c -o "$work/mkfs"
 python3 tools/image.py --mkfs "$work/mkfs" "$work/disk.raw" hello=build/disk/hello \
     fault=build/disk/fault status=build/disk/status ask=build/disk/ask save=build/disk/save show=build/disk/show
@@ -33,23 +34,30 @@ work = Path(sys.argv[1])
 prompt = b"ucore> "
 with qemu("build/shell.elf", work / "commands.log", work / "disk.raw") as guest:
     guest.expect(prompt)
+    guest.send(b"help\n")
+    assert guest.expect(prompt).replace(b"\r", b"") == b"help\nhelp  exit  <program>\nucore> "
     for command, output in [(b"missing", b"cannot execute: missing"), (b"fault", b"exit status -1"),
                             (b"status", b"exit status 42"), (b"hello", b"Hello from UCFS!")]:
         guest.send(command + b"\n")
-        assert output in guest.expect(prompt)
-    guest.send(b"ask\n")
+        response = guest.expect(prompt).replace(b"\r", b"")
+        assert response.startswith(command + b"\n") and output in response.split(b"\n")[1:]
+        if command == b"hello":
+            assert response.endswith(b"Hello from UCFS!\nU-mode hello exited with status 0\nucore> ")
+    guest.send(b"ask\r\n")
     assert prompt not in guest.expect(b"child input> ")
     guest.send(b"z")
     assert b"child received z" in guest.expect(prompt)
     for note in (b"first long note", b"short"):
-        guest.send(b"save\n")
+        guest.send(b"save\r\n")
         guest.expect(b"note> ")
-        guest.send(note + b"\n")
-        assert b"saved" in guest.expect(prompt)
+        guest.send(note + b"\r\n")
+        assert guest.expect(prompt).replace(b"\r", b"") == (
+            note + b"\nsaved\nU-mode save exited with status 0\nucore> ")
         guest.send(b"show\n")
         result = guest.expect(prompt).replace(b"\r", b"")
         assert b"\n" + note + b"\n" in result
     guest.send(b"exit\n")
+    guest.expect(b"U-mode shell exited with status 0")
     guest.shutdown()
 
 before = (work / "disk.raw").read_bytes()
@@ -62,6 +70,8 @@ with qemu("build/shell.elf", work / "readonly.log", work / "disk.raw", True) as 
     guest.send(b"must not persist\n")
     assert b"cannot open note for writing" in guest.expect(prompt)
     guest.send(b"exit\n")
+    guest.expect(b"U-mode shell exited with status 0")
     guest.shutdown()
 assert (work / "disk.raw").read_bytes() == before
 PY
+echo "Shell passed: foreground commands, CRLF handoff, error recovery and read-only restart."

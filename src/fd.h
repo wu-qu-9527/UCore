@@ -15,6 +15,7 @@ struct open_file {
     unsigned int refs;
     enum file_kind kind;
     unsigned int mode;
+    bool skip_lf; /* 行编辑器读到 CR 后，请求忽略紧随的一个 LF。 */
     size_t offset;
     char name[NAME_SIZE];
 };

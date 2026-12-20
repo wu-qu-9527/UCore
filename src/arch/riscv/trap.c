@@ -94,6 +94,9 @@ bool trap_handle(struct trap_frame *frame)
         case USER_SYS_CLOSE:
             frame->a0 = fd_close(task_files(), (long)frame->a0);
             return false;
+        case USER_SYS_SKIP_LF:
+            frame->a0 = sys_skip_lf((long)frame->a0);
+            return false;
         case USER_SYS_READ:
             frame->a0 = sys_read((long)frame->a0, frame->a1, frame->a2);
             return false;

@@ -1,12 +1,12 @@
 #ifndef UCORE_USER_SYSCALL_H
 #define UCORE_USER_SYSCALL_H
 
+#include "../src/open_flags.h"
 #include <stddef.h>
 #include <stdint.h>
 
 long user_syscall(unsigned long number, unsigned long arg0, unsigned long arg1, unsigned long arg2);
 
-#include "../src/open_flags.h"
 long user_open(const char *name, unsigned long flags);
 long user_close(long fd);
 long user_read(long fd, void *buffer, size_t size);

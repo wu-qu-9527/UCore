@@ -23,6 +23,10 @@ void user_main(void)
         user_close(i);
     }
     static _Alignas(4096) unsigned char data[8192];
+    long write_only = user_open("file", FD_WRITE);
+    if (write_only < 0 || user_read(write_only, data, 1) != -1 || user_close(write_only)) {
+        user_exit(13);
+    }
     long sample = user_open("sample", FD_READ);
     if (user_read(fd, data, 1) != 0 || sample != 4 ||
         user_read(sample, (void *)"readonly", 1) != -1 ||

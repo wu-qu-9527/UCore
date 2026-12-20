@@ -136,6 +136,7 @@ void kernel_main(unsigned long hart_id, const void *dtb)
     init_memory(&info);
     trap_init();
     uintptr_t root = init_paging(&info, &mmio);
+    size_t free_before_devices = page_pool_available();
     init_devices(&info, &mmio);
 #ifdef INPUT_TEST
     extern bool input_probe(void);
@@ -143,14 +144,15 @@ void kernel_main(unsigned long hart_id, const void *dtb)
         panic("DBCN input failed");
     }
 #endif
-    size_t free_before_tasks = page_pool_available();
     task_manager_run(root);
-    if (free_before_tasks != page_pool_available() || !fd_pool_empty()) {
+    if (!fd_pool_empty()) {
         panic("User task resources still allocated");
     }
     root_fs()->mounted = false;
     if (!virtio_mmio_stop_block()) {
         kprintf("VirtIO block reset timed out, queue pages retained\n");
+    } else if (free_before_devices != page_pool_available()) {
+        panic("Physical pages still allocated after shutdown cleanup");
     }
 
     kprintf("Shutdown.\n");

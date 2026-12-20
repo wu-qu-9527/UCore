@@ -15,7 +15,8 @@ from serial_session import qemu
 import sys
 
 work = Path(sys.argv[1])
-with qemu("build/disk_exec.elf", work / "guest.log", work / "disk.raw", True) as guest:
+with qemu("build/disk_exec.elf", work / "guest.log", work / "disk.raw", True, memory=16) as guest:
+    guest.expect(b"exec rollback ok", timeout=20)
     guest.expect(b"disk exec ok")
     guest.expect(b"U-mode check exited with status 0")
     guest.shutdown()

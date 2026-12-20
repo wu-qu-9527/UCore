@@ -116,6 +116,17 @@ static bool valid_io(struct open_file *file, unsigned int mode, uintptr_t addres
            (!size || size - 1 <= UINTPTR_MAX - address);
 }
 
+/* 仅按行编辑器的显式请求处理 CRLF。标志跟随共享的打开对象跨越 fork/exec。 */
+long sys_skip_lf(long fd)
+{
+    struct open_file *file = fd_get(task_files(), fd);
+    if (!file || file->kind != CONSOLE || !(file->mode & FD_READ)) {
+        return -1;
+    }
+    file->skip_lf = true;
+    return 0;
+}
+
 long sys_read(long fd, uintptr_t address, size_t size)
 {
     struct open_file *file = fd_get(task_files(), fd);
@@ -125,11 +136,23 @@ long sys_read(long fd, uintptr_t address, size_t size)
     if (file->kind == CONSOLE && size) {
         const unsigned char *data;
         long n;
-        while ((n = console_peek(&data)) == 0) {
-            task_wait_input();
-        }
-        if (n < 0) {
-            return n;
+        for (;;) {
+            n = console_peek(&data);
+            if (n < 0) {
+                return n;
+            }
+            if (!n) {
+                task_wait_input();
+                continue;
+            }
+            if (file->skip_lf) {
+                file->skip_lf = false;
+                if (data[0] == '\n') {
+                    console_consume(1);
+                    continue;
+                }
+            }
+            break;
         }
         size_t bytes = (size_t)n < size ? (size_t)n : size;
         if (!copy_to_user(task_current_space(), address, data, bytes)) {

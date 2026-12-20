@@ -51,9 +51,9 @@ class Session:
             raise RuntimeError(f"QEMU did not exit cleanly, see {self.log}")
 
 
-def qemu(kernel, log, image=None, readonly=False):
+def qemu(kernel, log, image=None, readonly=False, memory=128):
     args = [os.getenv("QEMU", "qemu-system-riscv64"), "-machine", "virt", "-smp", "1",
-            "-m", "128", "-bios", os.environ["UCORE_BIOS"], "-display", "none",
+            "-m", str(memory), "-bios", os.environ["UCORE_BIOS"], "-display", "none",
             "-monitor", "none", "-serial", "stdio", "-kernel", kernel]
     if image:
         args += ["-global", "virtio-mmio.force-legacy=false", "-drive",
