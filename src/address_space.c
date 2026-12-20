@@ -8,7 +8,8 @@ _Static_assert(USER_IMAGE_BASE % SV39_PAGE_SIZE == 0 && USER_IMAGE_SIZE % SV39_P
                USER_STACK_BASE % SV39_PAGE_SIZE == 0, "User mappings must be page aligned");
 _Static_assert(USER_IMAGE_BASE + USER_IMAGE_SIZE <= USER_STACK_GUARD, "User image overlaps guard");
 
-static bool load_segment(struct address_space *space, const struct user_segment *segment)
+static bool load_segment(struct address_space *space, const struct user_segment *segment,
+                         const struct image_source *source)
 {
     /* heap_base 在装载期间也是下一段允许使用的最低页地址。 */
     if (segment->vaddr < space->heap_base || segment->vaddr >= USER_IMAGE_BASE + USER_IMAGE_SIZE ||
@@ -42,7 +43,10 @@ static bool load_segment(struct address_space *space, const struct user_segment 
             if (bytes > SV39_PAGE_SIZE) {
                 bytes = SV39_PAGE_SIZE;
             }
-            memcpy((void *)page, segment->data + offset, bytes);
+            if (segment->offset > SIZE_MAX - offset ||
+                !image_read(source, segment->offset + offset, (void *)page, bytes)) {
+                return false;
+            }
         }
     }
 
@@ -67,7 +71,7 @@ bool address_space_init(struct address_space *space, size_t slot, const struct u
 
     space->heap_base = USER_IMAGE_BASE;
     for (size_t i = 0; i < image->segment_count; ++i) {
-        if (!load_segment(space, &image->segments[i])) {
+        if (!load_segment(space, &image->segments[i], &image->source)) {
             goto fail;
         }
     }

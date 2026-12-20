@@ -152,3 +152,18 @@ long sys_write(long fd, uintptr_t address, size_t size)
     }
     return transfer_file(file, address, size, true);
 }
+
+static long read_executable(const void *name, size_t offset, void *data, size_t size)
+{
+    return ucfs_read(root_fs(), name, offset, data, size);
+}
+
+bool disk_image_parse(const char *name, struct user_image *image)
+{
+    long size = ucfs_size(root_fs(), name);
+    if (size < 0) {
+        return false;
+    }
+    struct image_source source = {name, (size_t)size, read_executable};
+    return user_image_parse(&source, image);
+}

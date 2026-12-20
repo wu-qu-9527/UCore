@@ -41,3 +41,6 @@ reject a="$work/large"
 reject x="$work/text" x="$work/text"
 reject --blocks 5 x=build/disk/hello
 if python3 tools/image.py "$work/disk.raw" x="$work/text" 2>/dev/null; then exit 1; fi
+cc -std=c11 -Wall -Wextra -Werror -O2 -iquote third_party/musl tests/image.c \
+    src/user_apps.c src/ucfs.c src/ucfs_alloc.c -o "$work/compare"
+"$work/compare" build/disk/hello "$work/disk.raw"

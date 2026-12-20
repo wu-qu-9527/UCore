@@ -38,20 +38,31 @@ const struct user_app user_apps[] = {
     {0}, /* 默认内核只有结束标记。 */
 };
 
+static long read_embedded(const void *context, size_t offset, void *data, size_t size)
+{
+    memcpy(data, (const unsigned char *)context + offset, size);
+    return (long)size;
+}
+
 bool user_app_parse(const struct user_app *app, struct user_image *image)
 {
     const unsigned char *elf = app->start;
     if ((uintptr_t)app->end < (uintptr_t)elf) {
         return false;
     }
-    size_t size = (uintptr_t)app->end - (uintptr_t)elf;
+    struct image_source source = {elf, (uintptr_t)app->end - (uintptr_t)elf, read_embedded};
+    return user_image_parse(&source, image);
+}
+
+bool user_image_parse(const struct image_source *source, struct user_image *image)
+{
+    size_t size = source->size;
     Elf64_Ehdr header;
     Elf64_Phdr segment;
 
-    if (size < sizeof(header)) {
+    if (!image_read(source, 0, &header, sizeof(header))) {
         return false;
     }
-    memcpy(&header, elf, sizeof(header));
     if (memcmp(header.e_ident, ELFMAG, SELFMAG) != 0 ||
         header.e_ident[EI_CLASS] != ELFCLASS64 || header.e_ident[EI_DATA] != ELFDATA2LSB ||
         header.e_ident[EI_VERSION] != EV_CURRENT || header.e_version != EV_CURRENT ||
@@ -62,11 +73,14 @@ bool user_app_parse(const struct user_app *app, struct user_image *image)
         return false;
     }
 
-    struct user_image parsed = {.entry = header.e_entry};
+    struct user_image parsed = {.source = *source, .entry = header.e_entry};
     uintptr_t next_page = USER_IMAGE_BASE;
     bool executable_entry = false;
     for (size_t i = 0; i < header.e_phnum; ++i) {
-        memcpy(&segment, elf + header.e_phoff + i * sizeof(segment), sizeof(segment));
+        size_t offset = header.e_phoff + i * sizeof(segment);
+        if (!image_read(source, offset, &segment, sizeof(segment))) {
+            return false;
+        }
         if (segment.p_type == ELF_SEGMENT_RISCV_ATTRIBUTES) {
             continue;
         }
@@ -100,7 +114,7 @@ bool user_app_parse(const struct user_app *app, struct user_image *image)
         }
         parsed.segments[parsed.segment_count++] = (struct user_segment){
             .vaddr = segment.p_vaddr,
-            .data = elf + segment.p_offset,
+            .offset = segment.p_offset,
             .filesz = segment.p_filesz,
             .memsz = segment.p_memsz,
             .flags = segment.p_flags,

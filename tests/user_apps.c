@@ -32,7 +32,7 @@ static void test_image(const struct user_app *app)
         last = pos;
         assert(count < image.segment_count);
         const struct user_segment *seg = &image.segments[count++];
-        assert(seg->data == app->start + ph.p_offset && seg->vaddr == ph.p_vaddr);
+        assert(seg->offset == ph.p_offset && seg->vaddr == ph.p_vaddr);
         assert(seg->filesz == ph.p_filesz && seg->memsz == ph.p_memsz);
         assert(seg->flags == ph.p_flags);
     }
@@ -102,7 +102,7 @@ static void test_image(const struct user_app *app)
     memcpy(copy + header.e_phoff, &load, sizeof(load));
     memcpy(copy + header.e_phoff + sizeof(load), &load, sizeof(load));
     assert(!user_app_parse(&bad, &image));
-    assert(image.entry == header.e_entry && image.segments[0].data == app->start + load.p_offset);
+    assert(image.entry == header.e_entry && image.segments[0].offset == load.p_offset);
     assert(image.segment_count == 3 && image.segments[2].flags == (PF_R | PF_W));
 
     /* 单个可执行段仍能装载，末尾可以只有 BSS 的可写段。 */

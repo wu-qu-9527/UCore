@@ -3,6 +3,9 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "user_apps.h"
+
+bool disk_image_parse(const char *name, struct user_image *image);
 
 struct ucfs *root_fs(void);
 long sys_open(uintptr_t name, unsigned long flags);

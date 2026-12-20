@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <string.h>
 #include "../src/address_space.h"
 #include "../src/arch/riscv/sv39.h"
 #include "../src/page_pool.h"
@@ -289,12 +290,23 @@ static void test_boot_mappings(void)
 }
 
 static const unsigned char code_bytes[PAGE + 1] = {0x13, [PAGE - 1] = 0xcd, [PAGE] = 0xab};
+static bool short_read;
+
+static long read_code(const void *context, size_t offset, void *out, size_t size)
+{
+    if (short_read && offset >= PAGE) {
+        return 0;
+    }
+    memcpy(out, (const unsigned char *)context + offset, size);
+    return size;
+}
+
 static const struct user_image image = {
+    .source = {code_bytes, sizeof(code_bytes), read_code},
     .entry = USER_IMAGE_BASE,
     .segment_count = 1,
     .segments = {{
         .vaddr = USER_IMAGE_BASE,
-        .data = code_bytes,
         .filesz = sizeof(code_bytes),
         .memsz = 2 * PAGE,
         .flags = USER_READ | USER_EXECUTE,
@@ -306,6 +318,10 @@ static void test_address_spaces(uintptr_t data)
     struct address_space space = {0};
     struct address_space other = {0};
     size_t before = page_pool_available();
+    short_read = true;
+    assert(!address_space_init(&space, 0, &image));
+    assert(space.root == 0 && page_pool_available() == before);
+    short_read = false;
     struct user_image invalid = image;
     invalid.segments[0].vaddr++;
     assert(!address_space_init(&space, 0, &invalid));
@@ -411,11 +427,11 @@ static void test_segments(void)
     struct user_image multi = image;
     multi.segment_count = 3;
     multi.segments[1] = (struct user_segment){
-        .vaddr = USER_IMAGE_BASE + 3 * PAGE, .data = code_bytes,
+        .vaddr = USER_IMAGE_BASE + 3 * PAGE,
         .filesz = 1, .memsz = 1, .flags = USER_READ,
     };
     multi.segments[2] = (struct user_segment){
-        .vaddr = USER_IMAGE_BASE + 4 * PAGE, .data = code_bytes,
+        .vaddr = USER_IMAGE_BASE + 4 * PAGE,
         .filesz = 1, .memsz = PAGE + 1, .flags = USER_READ | USER_WRITE,
     };
     assert(address_space_init(&space, 0, &multi));
