@@ -26,3 +26,15 @@ with qemu("build/stdin_probe.elf", "build/tests/stdin.log") as guest:
     guest.expect(b"U-mode stdin_probe exited with status 0")
     guest.shutdown()
 PY
+./build.sh build/line_probe.elf
+PYTHONPATH=tests python3 -B - <<'PY'
+from serial_session import qemu
+with qemu("build/line_probe.elf", "build/tests/line.log") as guest:
+    guest.expect(b"line> ")
+    guest.send(b"\r\n\x08abc")
+    assert guest.expect(b"abc").replace(b"\r", b"") == b"\nabc"
+    guest.send(b"\x08\x7fd\r\n12345678\ndone\n")
+    result = guest.expect(b"U-mode line_probe exited with status 0").replace(b"\r", b"")
+    assert result.startswith(b"\b \b\b \bd\n1234\ndone\n")
+    guest.shutdown()
+PY

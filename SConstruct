@@ -145,9 +145,11 @@ for phase in ("write", "read"):
     env.Depends(kernel_image, linker_script)
 
 # An explicit kernel target embeds one initial user program.
+line = env.Object("build/usr/line.o", "usr/line.c")
+
 def single_app(name, source):
     obj = env.Object(f"build/usr/{name}.o", source)
-    app = app_env.Program(f"build/usr/{name}.elf", [*app_support, obj])
+    app = app_env.Program(f"build/usr/{name}.elf", [*app_support, line, obj])
     app_env.Depends(app, app_linker_script)
     images = env.Object(f"build/{name}_image.o", "src/initial_app.S",
                         ASPPFLAGS=compile_flags + [f"-DINITIAL_APP={name}"])
@@ -165,3 +167,4 @@ input_probe = env.Object("build/tests/input_probe.o", "tests/input_probe.c")
 input_kernel = env.Program("build/tests/input.elf", [*common_objects, user_apps, input_main, input_probe])
 env.Depends(input_kernel, linker_script)
 single_app("stdin_probe", "tests/stdin_probe.c")
+single_app("line_probe", "tests/line_probe.c")
