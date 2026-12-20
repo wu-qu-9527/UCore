@@ -8,8 +8,9 @@ static _Alignas(PAGE) unsigned char pages[2 * PAGE];
 
 void user_main(void)
 {
-    if (user_syscall(0x7fff, 0x123456789abcdef0UL, 0x8000000000000001UL, 0xfedcba9876543210UL) != 1 ||
-        user_syscall(0x7ffe, 0, 0, 0) != -1) {
+    if (user_syscall6(0x7fff, 0x123456789abcdef0UL, 0x8000000000000001UL, 0xfedcba9876543210UL,
+                      0xa300000000000003UL, 0xa400000000000004UL, 0xa500000000000005UL) != 1 ||
+        user_syscall(0x7ffe, 0, 0, 0) != -ENOSYS) {
         user_exit(10);
     }
     if (user_write(NULL, 0) != 0 || user_write(NULL, 1) != -1 ||

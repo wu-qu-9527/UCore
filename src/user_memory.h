@@ -18,6 +18,7 @@ bool copy_from_user(const struct address_space *space, void *destination,
 bool copy_to_user(const struct address_space *space, uintptr_t destination,
                   const void *source, size_t size);
 
-bool copy_user_name(const struct address_space *space, char name[NAME_SIZE], uintptr_t source);
+/* 返回 0 或具体的负 errno。 */
+int copy_user_name(const struct address_space *space, char name[NAME_SIZE], uintptr_t source);
 
 #endif

@@ -188,3 +188,4 @@ single_app("shell", "usr/shell.c", env.Object("build/usr/command.o", "usr/comman
 disk_app("ask", "tests/disk_input.c")
 disk_app("save")
 disk_app("show")
+single_app("syscall_abi", "tests/syscall_abi.c")

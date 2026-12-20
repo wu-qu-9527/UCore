@@ -5,10 +5,10 @@
 #include <stdint.h>
 #include "user_apps.h"
 
-bool disk_image_parse(const char *name, struct user_image *image);
+int disk_image_parse(const char *name, struct user_image *image);
 
 struct ucfs *root_fs(void);
-long sys_open(uintptr_t name, unsigned long flags);
+long sys_openat(int dirfd, uintptr_t name, unsigned long flags, unsigned int mode);
 long sys_skip_lf(long fd);
 long sys_read(long fd, uintptr_t address, size_t size);
 long sys_write(long fd, uintptr_t address, size_t size);

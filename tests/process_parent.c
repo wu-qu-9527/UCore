@@ -29,9 +29,9 @@ void user_main(void)
         free((void *)heap);
         user_exit(42);
     }
-    long status = 0;
-    if (pid <= 0 || user_waitpid(pid, (long *)USER_STACK_GUARD) != -1 ||
-        user_waitpid(pid, &status) != pid || status != 42 || user_waitpid(pid, NULL) != -1 ||
+    int status = 0;
+    if (pid <= 0 || user_waitpid(pid, (int *)USER_STACK_GUARD) != -1 ||
+        user_waitpid(pid, &status) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 42 || user_waitpid(pid, NULL) != -1 ||
         data != 31 || local != 8 || heap[0] != 32 || heap[8192] != 33 || user_brk(0) != top) {
         user_exit(12);
     }
@@ -46,7 +46,7 @@ void user_main(void)
         user_exec("test_b");
         user_exit(13);
     }
-    if (pid <= 0 || user_waitpid(pid, &status) != pid || status != pid) {
+    if (pid <= 0 || user_waitpid(pid, &status) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != pid) {
         user_exit(14);
     }
     if (user_write_fd(2, NULL, 0)) {
@@ -95,7 +95,7 @@ void user_main(void)
         (void)*(volatile unsigned char *)USER_STACK_GUARD;
         user_exit(18);
     }
-    if (pid <= 0 || user_waitpid(pid, &status) != pid || status != -1) {
+    if (pid <= 0 || user_waitpid(pid, &status) != pid || !WIFSIGNALED(status) || WTERMSIG(status) != SIGSEGV) {
         user_exit(19);
     }
     user_write("wait ok\n", 8);

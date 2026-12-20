@@ -1,4 +1,5 @@
 #include "user_memory.h"
+#include "syscall_abi.h"
 
 #include "address_space.h"
 #include "arch/riscv/sv39.h"
@@ -84,16 +85,18 @@ bool copy_to_user(const struct address_space *space, uintptr_t destination,
 }
 
 /* 只读到第一个 NUL，允许文件名恰好结束在最后一个可读字节。 */
-bool copy_user_name(const struct address_space *space, char name[NAME_SIZE], uintptr_t source)
+int copy_user_name(const struct address_space *space, char name[NAME_SIZE], uintptr_t source)
 {
     for (size_t i = 0; i < NAME_SIZE; ++i) {
-        if (source > UINTPTR_MAX - i || !copy_from_user(space, &name[i], source + i, 1) ||
-            name[i] == '/') {
-            return false;
+        if (source > UINTPTR_MAX - i || !copy_from_user(space, &name[i], source + i, 1)) {
+            return -EFAULT;
+        }
+        if (name[i] == '/') {
+            return -ENOENT;
         }
         if (!name[i]) {
-            return i != 0;
+            return i ? 0 : -ENOENT;
         }
     }
-    return false;
+    return -ENAMETOOLONG;
 }

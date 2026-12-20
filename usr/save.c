@@ -14,7 +14,7 @@ void user_main(void)
         user_exit(1);
     }
     note.length = length;
-    long fd = user_open(NOTE_FILE, FD_WRITE | FD_CREATE);
+    long fd = user_open(NOTE_FILE, O_WRONLY | O_CREAT);
     if (fd < 0) {
         user_write_all(2, "cannot open note for writing\n", 29);
         user_exit(1);

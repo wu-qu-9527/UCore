@@ -37,7 +37,7 @@ OpenSBI 将 `mstatus.MPP` 设为 S 态，将 `mepc` 设为内核入口 `_start` 
 
 ## 用户 `ecall` 进入 S 态，换栈并保存现场
 
-这两个 App 调用 `user_putchar()` 和 `user_exit()`。这些函数将各自的调用编号和参数交给汇编入口 `user_syscall()`。入口把编号放进 `a7`，把三个参数依次放进 `a0`、`a1` 和 `a2`（未用参数传 0），然后执行 `ecall`。 [用户接口实现](../../usr/syscall.c) · [共享调用编号](../../src/syscall_ids.h) · [RISC-V `ecall` 入口](../../usr/user_ecall.S)
+这两个 App 调用 `user_putchar()` 和 `user_exit()`。这些函数将各自的调用编号和参数交给汇编入口 `user_syscall6()`。入口把编号放进 `a7`，把最多六个参数依次放进 `a0`～`a5`（未用参数传 0），然后执行 `ecall`。 [用户接口实现](../../usr/syscall.c) · [共享调用编号](../../src/syscall_ids.h) · [RISC-V `ecall` 入口](../../usr/user_ecall.S)
 
 OpenSBI 配置的 `medeleg` 将 U 态 `ecall` 委托给 S 态。硬件把原因 `8` 写入 `scause`，把 `ecall` 自身的地址保存到 `sepc`，将来源特权级记入 `SPP`，把 `SIE` 保存到 `SPIE` 再清除 `SIE`。同步异常从向量表的第 0 项跳到 `supervisor_trap`，此时 `sp` 仍保存着用户栈指针。 [OpenSBI 异常委托](https://github.com/riscv-software-src/opensbi/blob/v1.8.1/lib/sbi/sbi_hart.c#L195-L230) · [RISC-V S 态 trap 规范](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html)
 
@@ -65,7 +65,7 @@ csrrw sp, sscratch, sp
 ## 内核请求 M 态输出字符，再回到 U 态
 
 1. `trap_handle()` 根据 `scause=8` 和保存的 `SPP=0` 识别用户系统调用，并把 trap frame 里的 `sepc` 加 4。这样返回时会接着执行用户 `ecall` 后的指令。
-2. `USER_SYS_CONSOLE_PUTCHAR` 取出保存的 `a0` 作为字符，调用 `sbi_console_write_byte()`。内核这次用 `a7` 指定 SBI Debug Console 扩展、`a6` 指定写单字节功能，执行另一条 `ecall`。这条 S 态 `ecall` 进入 M 态 OpenSBI。固件输出字符，再用 `mret` 回到内核 `ecall` 的下一条指令。
+2. `user_putchar()` 通过 `write(1, &ch, 1)` 输出字符。内核根据 `a0` 查找标准输出，从 `a1` 指向的用户缓冲区复制 `a2` 指定的一个字节，再调用 `sbi_console_write_byte()`。内核这次用 `a7` 指定 SBI Debug Console 扩展、`a6` 指定写单字节功能，执行另一条 `ecall`。这条 S 态 `ecall` 进入 M 态 OpenSBI。固件输出字符，再用 `mret` 回到内核 `ecall` 的下一条指令。
 3. `trap_handle()` 将用户返回值写入 `frame->a0`。汇编回写保存的 `sepc` 和 `sstatus`，把内核栈指针重新放入 `sscratch`。随后用 `transfer_registers ld` 恢复通用寄存器，最后恢复 `t0` 和用户 `sp`，执行 `sret` 回到 U 态。 [系统调用分发](../../src/arch/riscv/trap.c) · [SBI 调用实现](../../src/arch/riscv/sbi.c) · [Trap 返回路径](../../src/arch/riscv/trap.S)
 
 ## 时间片到期后切换任务

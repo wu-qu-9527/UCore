@@ -3,7 +3,7 @@
 void user_main(void)
 {
     char c;
-    long fd = user_open("text", FD_READ);
+    long fd = user_open("text", O_RDONLY);
     if (fd != 3 || user_read(fd, &c, 1) != 1 || c != 'a' ||
         user_exec("missing") != -1 || user_exec("text") != -1 || user_exec("bad") != -1 ||
         user_read(fd, &c, 1) != 1 || c != 'b') {

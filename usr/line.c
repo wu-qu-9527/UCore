@@ -29,7 +29,7 @@ long user_read_line(char *line, size_t capacity)
         if (user_read(0, &c, 1) != 1) {
             return -1;
         }
-        if (c == '\r' && user_syscall(USER_SYS_SKIP_LF, 0, 0, 0) < 0) {
+        if (c == '\r' && user_syscall(UCORE_SYS_SKIP_LF, 0, 0, 0) < 0) {
             return -1;
         }
         if (c == '\r' || c == '\n') {

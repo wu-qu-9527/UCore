@@ -36,7 +36,7 @@ with qemu("build/shell.elf", work / "commands.log", work / "disk.raw") as guest:
     guest.expect(prompt)
     guest.send(b"help\n")
     assert guest.expect(prompt).replace(b"\r", b"") == b"help\nhelp  exit  <program>\nucore> "
-    for command, output in [(b"missing", b"cannot execute: missing"), (b"fault", b"exit status -1"),
+    for command, output in [(b"missing", b"cannot execute: missing"), (b"fault", b"exit status 139"),
                             (b"status", b"exit status 42"), (b"hello", b"Hello from UCFS!")]:
         guest.send(command + b"\n")
         response = guest.expect(prompt).replace(b"\r", b"")

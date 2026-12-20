@@ -59,24 +59,24 @@ add_after_call:
 
 ## 从 `call` 到 `ecall`
 
-在 `usr/user_ecall.S` 中，`user_syscall(number, arg0, arg1, arg2)` 先按 C 调用约定收到 `a0 = number`、`a1 = arg0`、`a2 = arg1` 和 `a3 = arg2`。汇编再用 `mv a7, a0`、`mv a0, a1`、`mv a1, a2` 和 `mv a2, a3` 把值摆到 UCore 系统调用要求的位置，然后执行 `ecall`。 [用户系统调用入口](../../usr/user_ecall.S) · [UCore 系统调用编号](../../src/syscall_ids.h)
+在 `usr/user_ecall.S` 中，`user_syscall6(number, arg0, …, arg5)` 按 C 调用约定收到 `a0 = number` 和 `a1`～`a6` 中的六个参数。汇编先用 `mv a7, a0` 保存调用号，再依次把参数移到 `a0`～`a5`，最后执行 `ecall`。[用户系统调用入口](../../usr/user_ecall.S) · [Linux RV64 系统调用约定](15-linux-syscall-abi.md)
 
 | 调用边界 | 参数如何传入 | 执行完怎样继续 |
 | --- | --- | --- |
 | 普通 C 函数调用 | 参数依次放到 `a0`–`a7`，必要时用栈。 | `ret` 跳到 `ra`，常见单值结果在 `a0`。 |
-| UCore 用户系统调用 | `a7` 是调用号，`a0`、`a1` 和 `a2` 是参数。 | 对可返回的调用，内核把结果写入保存的 `a0`，再用 `sret` 回到用户 `ecall` 的下一条指令。 |
+| UCore 用户系统调用 | `a7` 是调用号，`a0`～`a5` 是参数。 | 对可返回的调用，内核把结果写入保存的 `a0`，再用 `sret` 回到用户 `ecall` 的下一条指令。 |
 | 内核调用 OpenSBI | `a7` 是扩展编号，`a6` 是功能编号，参数用 `a0`–`a5`。 | 固件用 `mret` 回到内核，`a0` 返回状态码，`a1` 返回结果。 |
 
 定时器中断可以发生在任意指令处，此时 `a` 和 `t` 寄存器也可能还有有效值。UCore 的汇编 trap 入口保存被打断的通用寄存器、`sepc` 和 `sstatus`，之后才调用 C 的 `trap_handle()`。这份 trap frame 用于恢复被打断的指令流。 [Trap 入口](../../src/arch/riscv/trap.S) · [中断的来源和调度](09-timer-trap-privilege.md) · [SBI 寄存器约定](https://docs.riscv.org/reference/sbi/v3.0/binary-encoding.html)
 
 ## 在反汇编中核对
 
-在 Linux 上从仓库根目录运行以下命令。`task_switch` 中可以找到以 `a0` 为基址的一组 `sd`、以 `a1` 为基址的一组 `ld`，以及末尾的 `ret`。用户 ELF 里的 `user_syscall` 则展示了把 C 参数搬到系统调用寄存器的寄存器搬移指令。
+在 Linux 上从仓库根目录运行以下命令。`task_switch` 中可以找到以 `a0` 为基址的一组 `sd`、以 `a1` 为基址的一组 `ld`，以及末尾的 `ret`。用户 ELF 里的 `user_syscall6` 则展示了把 C 参数搬到系统调用寄存器的寄存器搬移指令。
 
 ```bash
 . ./env.sh
 ./build.sh
 ./tests/user_apps.sh
 riscv64-unknown-elf-objdump -d --disassemble=task_switch build/kernel.elf
-riscv64-unknown-elf-objdump -d --disassemble=user_syscall build/tests/process_parent.elf
+riscv64-unknown-elf-objdump -d --disassemble=user_syscall6 build/tests/process_parent.elf
 ```

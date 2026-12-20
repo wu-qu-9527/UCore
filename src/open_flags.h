@@ -1,6 +1,15 @@
 #ifndef UCORE_OPEN_FLAGS_H
 #define UCORE_OPEN_FLAGS_H
 
-enum { FD_READ = 1, FD_WRITE = 2, FD_CREATE = 4 };
+/* Linux openat 的访问方式是枚举值，O_RDONLY 的值为零。 */
+enum {
+    AT_FDCWD = -100,
+    O_RDONLY = 0,
+    O_WRONLY = 1,
+    O_RDWR = 2,
+    O_ACCMODE = 3,
+    O_CREAT = 0100,
+    O_EXCL = 0200,
+};
 
 #endif

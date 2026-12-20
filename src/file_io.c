@@ -1,4 +1,5 @@
 #include "console.h"
+#include "syscall_abi.h"
 #include "memory.h"
 #include "ucfs.h"
 #include "file_io.h"
@@ -26,11 +27,11 @@ static long write_console(uintptr_t address, size_t size)
             bytes = page_left;
         }
         if (!copy_from_user(space, buffer, current, bytes)) {
-            return written ? (long)written : -1;
+            return written ? (long)written : -EFAULT;
         }
         for (size_t i = 0; i < bytes; ++i) {
             if (sbi_console_write_byte(buffer[i]) != 0) {
-                return written ? (long)written : -1;
+                return written ? (long)written : -EIO;
             }
             ++written;
         }
@@ -45,26 +46,48 @@ struct ucfs *root_fs(void)
     return &root;
 }
 
-long sys_open(uintptr_t address, unsigned long flags)
+long sys_openat(int dirfd, uintptr_t address, unsigned long flags, unsigned int mode)
 {
-    struct ucfs *fs = root_fs();
-    unsigned int mode = flags & (FD_READ | FD_WRITE);
-    char name[NAME_SIZE];
-    if (!fs->mounted || !mode || (flags & ~(unsigned long)(FD_READ | FD_WRITE | FD_CREATE)) ||
-        ((flags & FD_CREATE) && !(mode & FD_WRITE)) ||
-        ((mode & FD_WRITE) && !ucfs_writable(fs)) ||
-        !copy_user_name(task_current_space(), name, address)) {
-        return -1;
+    /* UCFS v1 只有根目录，没有权限字段。mode 占用 Linux 约定的第 4 个参数。 */
+    (void)mode;
+    if (dirfd != AT_FDCWD) {
+        return -EBADF;
     }
+    if ((flags & ~(unsigned long)(O_ACCMODE | O_CREAT | O_EXCL)) ||
+        (flags & O_ACCMODE) == O_ACCMODE) {
+        return -EINVAL;
+    }
+    char name[NAME_SIZE];
+    int error = copy_user_name(task_current_space(), name, address);
+    if (error) {
+        return error;
+    }
+    struct ucfs *fs = root_fs();
+    if (!fs->mounted) {
+        return -ENOENT;
+    }
+    static const unsigned int access[] = {FD_READ, FD_WRITE, FD_READ | FD_WRITE};
+    unsigned int rights = access[flags & O_ACCMODE];
+    bool exists = ucfs_size(fs, name) >= 0;
+    if (exists && (flags & O_CREAT) && (flags & O_EXCL)) {
+        return -EEXIST;
+    }
+    if (!exists && !(flags & O_CREAT)) {
+        return -ENOENT;
+    }
+    if (((rights & FD_WRITE) || !exists) && !ucfs_writable(fs)) {
+        return -EROFS;
+    }
+
     /* 先占用槽位，避免表满时在磁盘上留下无法打开的新文件。 */
     struct fd_table *files = task_files();
-    int fd = fd_allocate(files, REGULAR, mode);
+    int fd = fd_allocate(files, REGULAR, rights);
     if (fd < 0) {
-        return -1;
+        return -EMFILE;
     }
-    if (ucfs_size(fs, name) < 0 && (!(flags & FD_CREATE) || !ucfs_create(fs, name))) {
+    if (!exists && !ucfs_create(fs, name)) {
         fd_close(files, fd);
-        return -1;
+        return fs->mounted ? -ENOSPC : -EIO;
     }
     memcpy(fd_get(files, fd)->name, name, strlen(name) + 1);
     return fd;
@@ -89,17 +112,20 @@ static long transfer_file(struct open_file *file, uintptr_t address, size_t size
         long n;
         if (write) {
             if (!copy_from_user(task_current_space(), file_buffer, address + done, bytes)) {
-                return done ? (long)done : -1;
+                return done ? (long)done : -EFAULT;
+            }
+            if (file->offset >= MAX_FILE_SIZE) {
+                return done ? (long)done : -EFBIG;
             }
             n = ucfs_write(root_fs(), file->name, file->offset, file_buffer, bytes);
         } else {
             n = ucfs_read(root_fs(), file->name, file->offset, file_buffer, bytes);
             if (n > 0 && !copy_to_user(task_current_space(), address + done, file_buffer, n)) {
-                return done ? (long)done : -1;
+                return done ? (long)done : -EFAULT;
             }
         }
         if (n < 0) {
-            return done ? (long)done : -1;
+            return done ? (long)done : -EIO;
         }
         file->offset += n;
         done += n;
@@ -110,10 +136,12 @@ static long transfer_file(struct open_file *file, uintptr_t address, size_t size
     return (long)done;
 }
 
-static bool valid_io(struct open_file *file, unsigned int mode, uintptr_t address, size_t size)
+static int check_io(struct open_file *file, unsigned int mode, uintptr_t address, size_t size)
 {
-    return file && (file->mode & mode) && size <= LONG_MAX &&
-           (!size || size - 1 <= UINTPTR_MAX - address);
+    if (!file || !(file->mode & mode)) {
+        return -EBADF;
+    }
+    return size > LONG_MAX || (size && size - 1 > UINTPTR_MAX - address) ? -EFAULT : 0;
 }
 
 /* 仅按行编辑器的显式请求处理 CRLF。标志跟随共享的打开对象跨越 fork/exec。 */
@@ -121,7 +149,7 @@ long sys_skip_lf(long fd)
 {
     struct open_file *file = fd_get(task_files(), fd);
     if (!file || file->kind != CONSOLE || !(file->mode & FD_READ)) {
-        return -1;
+        return -EBADF;
     }
     file->skip_lf = true;
     return 0;
@@ -130,16 +158,17 @@ long sys_skip_lf(long fd)
 long sys_read(long fd, uintptr_t address, size_t size)
 {
     struct open_file *file = fd_get(task_files(), fd);
-    if (!valid_io(file, FD_READ, address, size)) {
-        return -1;
+    int error = check_io(file, FD_READ, address, size);
+    if (error || !size) {
+        return error;
     }
-    if (file->kind == CONSOLE && size) {
+    if (file->kind == CONSOLE) {
         const unsigned char *data;
         long n;
         for (;;) {
             n = console_peek(&data);
             if (n < 0) {
-                return n;
+                return -EIO;
             }
             if (!n) {
                 task_wait_input();
@@ -156,7 +185,7 @@ long sys_read(long fd, uintptr_t address, size_t size)
         }
         size_t bytes = (size_t)n < size ? (size_t)n : size;
         if (!copy_to_user(task_current_space(), address, data, bytes)) {
-            return -1;
+            return -EFAULT;
         }
         console_consume(bytes);
         return (long)bytes;
@@ -167,8 +196,9 @@ long sys_read(long fd, uintptr_t address, size_t size)
 long sys_write(long fd, uintptr_t address, size_t size)
 {
     struct open_file *file = fd_get(task_files(), fd);
-    if (!valid_io(file, FD_WRITE, address, size)) {
-        return -1;
+    int error = check_io(file, FD_WRITE, address, size);
+    if (error || !size) {
+        return error;
     }
     if (file->kind == CONSOLE) {
         return write_console(address, size);
@@ -181,12 +211,12 @@ static long read_executable(const void *name, size_t offset, void *data, size_t 
     return ucfs_read(root_fs(), name, offset, data, size);
 }
 
-bool disk_image_parse(const char *name, struct user_image *image)
+int disk_image_parse(const char *name, struct user_image *image)
 {
     long size = ucfs_size(root_fs(), name);
     if (size < 0) {
-        return false;
+        return -ENOENT;
     }
     struct image_source source = {name, (size_t)size, read_executable};
-    return user_image_parse(&source, image);
+    return user_image_parse(&source, image) ? 0 : -ENOEXEC;
 }

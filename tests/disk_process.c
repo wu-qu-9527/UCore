@@ -8,8 +8,12 @@ static int run(const char *name, long expected)
         user_write_fd(2, "exec failed\n", 12);
         user_exit(127);
     }
-    long status = 0;
-    return pid > 0 && user_waitpid(pid, &status) == pid && status == expected;
+    int status = 0;
+    if (pid <= 0 || user_waitpid(pid, &status) != pid) {
+        return 0;
+    }
+    return expected < 0 ? WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV
+                        : WIFEXITED(status) && WEXITSTATUS(status) == expected;
 }
 
 void user_main(void)

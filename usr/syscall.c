@@ -1,20 +1,35 @@
 #include "../src/syscall_ids.h"
 #include "syscall.h"
 
+int user_errno;
+
+static long result(long value)
+{
+    if (value < 0) {
+        user_errno = (int)-value;
+        return -1;
+    }
+    return value;
+}
 
 long user_fork(void)
 {
-    return user_syscall(USER_SYS_FORK, 0, 0, 0);
+    return result(user_syscall(USER_SYS_CLONE, SIGCHLD, 0, 0));
 }
 
 long user_exec(const char *name)
 {
-    return user_syscall(USER_SYS_EXEC, (uintptr_t)name, 0, 0);
+    return result(user_syscall(USER_SYS_EXECVE, (uintptr_t)name, 0, 0));
 }
 
-long user_waitpid(long pid, long *status)
+long user_wait4(long pid, int *status, int options, void *usage)
 {
-    return user_syscall(USER_SYS_WAITPID, pid, (uintptr_t)status, 0);
+    return result(user_syscall6(USER_SYS_WAIT4, pid, (uintptr_t)status, options, (uintptr_t)usage, 0, 0));
+}
+
+long user_waitpid(long pid, int *status)
+{
+    return user_wait4(pid, status, 0, NULL);
 }
 
 uintptr_t user_brk(uintptr_t requested)
@@ -29,12 +44,12 @@ long user_write(const void *buffer, size_t size)
 
 long user_write_fd(long fd, const void *buffer, size_t size)
 {
-    return user_syscall(USER_SYS_WRITE, fd, (uintptr_t)buffer, size);
+    return result(user_syscall(USER_SYS_WRITE, fd, (uintptr_t)buffer, size));
 }
 
 long user_putchar(unsigned char ch)
 {
-    return user_syscall(USER_SYS_CONSOLE_PUTCHAR, ch, 0, 0);
+    return user_write(&ch, 1) == 1 ? 0 : -1;
 }
 
 void user_exit(unsigned long status)
@@ -46,35 +61,50 @@ void user_exit(unsigned long status)
 
 long user_getpid(void)
 {
-    return user_syscall(USER_SYS_GETPID, 0, 0, 0);
+    return result(user_syscall(USER_SYS_GETPID, 0, 0, 0));
+}
+
+long user_nanosleep(const struct user_timespec *request, struct user_timespec *remaining)
+{
+    return result(user_syscall(USER_SYS_NANOSLEEP, (uintptr_t)request, (uintptr_t)remaining, 0));
 }
 
 long user_sleep(unsigned long seconds)
 {
-    return user_syscall(USER_SYS_SLEEP, seconds, 0, 0);
+    if (seconds > INT64_MAX) {
+        return result(-EINVAL);
+    }
+    struct user_timespec request = {.tv_sec = seconds};
+    return user_nanosleep(&request, NULL);
 }
 
 void user_yield(void)
 {
-    user_syscall(USER_SYS_YIELD, 0, 0, 0);
+    user_syscall(USER_SYS_SCHED_YIELD, 0, 0, 0);
 }
 
 long user_shutdown(void)
 {
-    return user_syscall(USER_SYS_SHUTDOWN, 0, 0, 0);
+    return result(user_syscall(USER_SYS_REBOOT, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
+                               LINUX_REBOOT_CMD_POWER_OFF));
 }
 
 long user_close(long fd)
 {
-    return user_syscall(USER_SYS_CLOSE, fd, 0, 0);
+    return result(user_syscall(USER_SYS_CLOSE, fd, 0, 0));
+}
+
+long user_openat(long dirfd, const char *name, unsigned long flags, unsigned int mode)
+{
+    return result(user_syscall6(USER_SYS_OPENAT, dirfd, (uintptr_t)name, flags, mode, 0, 0));
 }
 
 long user_open(const char *name, unsigned long flags)
 {
-    return user_syscall(USER_SYS_OPEN, (uintptr_t)name, flags, 0);
+    return user_openat(AT_FDCWD, name, flags, 0666);
 }
 
 long user_read(long fd, void *buffer, size_t size)
 {
-    return user_syscall(USER_SYS_READ, fd, (uintptr_t)buffer, size);
+    return result(user_syscall(USER_SYS_READ, fd, (uintptr_t)buffer, size));
 }

@@ -4,7 +4,7 @@
 
 void user_main(void)
 {
-    long fd = user_open(NOTE_FILE, FD_READ);
+    long fd = user_open(NOTE_FILE, O_RDONLY);
     if (fd < 0) {
         user_write_all(2, "cannot open note\n", 17);
         user_exit(1);

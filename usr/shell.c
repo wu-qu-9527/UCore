@@ -36,11 +36,11 @@ static void run_program(const char *name)
     }
 
     /* 只有父进程返回命令循环。等待期间终端输入由前台子进程消费。 */
-    long status;
+    int status;
     if (user_waitpid(pid, &status) != pid) {
         user_write_all(2, "wait failed\n", 12);
     } else if (status) {
-        report_status(status);
+        report_status(WIFSIGNALED(status) ? 128 + WTERMSIG(status) : WEXITSTATUS(status));
     }
 }
 

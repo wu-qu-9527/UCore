@@ -21,10 +21,11 @@ void user_main(void)
         user_write("timer awake\n", 12);
         user_exit(0);
     }
-    long status;
+    int status;
     if (pid < 0 || sleeper < 0 || user_read(0, &c, 1) != 1 ||
         user_waitpid(pid, &status) != pid ||
-        !((c == 'x' && status == 'y') || (c == 'y' && status == 'x')) ||
+        !WIFEXITED(status) ||
+        !((c == 'x' && WEXITSTATUS(status) == 'y') || (c == 'y' && WEXITSTATUS(status) == 'x')) ||
         user_waitpid(sleeper, &status) != sleeper || status) {
         user_exit(2);
     }

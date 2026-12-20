@@ -14,6 +14,7 @@
 #include "list.h"
 #include "memory.h"
 #include "task.h"
+#include "syscall_abi.h"
 #include "user_apps.h"
 #include "user_layout.h"
 #include "user_memory.h"
@@ -37,7 +38,7 @@ enum {
 struct task {
     struct list_head link;
     struct task *parent;
-    struct task *waiting_for;
+    int waiting_pid; /* -1 等待任意子进程。 */
     struct trap_frame fork_frame;
     size_t index;
     unsigned long pid;
@@ -124,18 +125,27 @@ unsigned long task_current_pid(void)
     return running_task->pid;
 }
 
-long task_sleep(uint64_t seconds)
+long task_nanosleep(uintptr_t request)
 {
-    if (seconds == 0) {
+    struct user_timespec time;
+    if (!copy_from_user(task_current_space(), &time, request, sizeof(time))) {
+        return -EFAULT;
+    }
+    if (time.tv_sec < 0 || time.tv_nsec < 0 || time.tv_nsec >= 1000000000) {
+        return -EINVAL;
+    }
+    if (!time.tv_sec && !time.tv_nsec) {
         return 0;
     }
+    /* 不足一个计数周期的部分向上取整，UINT64_MAX 留给禁用定时器。 */
     uint64_t now = timer_now();
-    /* UINT64_MAX 保留给禁用定时器，同时检查乘法和加法溢出。 */
-    if (now == UINT64_MAX || seconds > (UINT64_MAX - now - 1) / QEMU_VIRT_TIMEBASE_HZ) {
-        return -1;
+    uint64_t fraction = ((uint64_t)time.tv_nsec * QEMU_VIRT_TIMEBASE_HZ + 999999999) / 1000000000;
+    if (fraction >= UINT64_MAX - now ||
+        (uint64_t)time.tv_sec > (UINT64_MAX - now - fraction - 1) / QEMU_VIRT_TIMEBASE_HZ) {
+        return -EINVAL;
     }
     struct task *task = running_task;
-    task->wakeup = now + seconds * QEMU_VIRT_TIMEBASE_HZ;
+    task->wakeup = now + (uint64_t)time.tv_sec * QEMU_VIRT_TIMEBASE_HZ + fraction;
     task->state = TASK_SLEEPING;
     task_switch(&task->context, &manager_context);
     return 0;
@@ -220,12 +230,12 @@ long task_fork(const struct trap_frame *frame)
 {
     struct task *child = allocate_task(running_task->name);
     if (child == NULL) {
-        return -1;
+        return -EAGAIN;
     }
     if (!address_space_clone(&child->space, &running_task->space)) {
         release_resources(child);
         kfree(child);
-        return -1;
+        return -ENOMEM;
     }
     /* 克隆成功后才增加引用，后续发布任务不再分配资源。 */
     fd_inherit(&child->files, &running_task->files);
@@ -237,17 +247,17 @@ long task_fork(const struct trap_frame *frame)
     return (long)child->pid;
 }
 
-static bool parse_executable(const char *name, struct user_image *image)
+static int parse_executable(const char *name, struct user_image *image)
 {
     if (!embedded_exec) {
         return disk_image_parse(name, image);
     }
     for (size_t i = 0; user_apps[i].name; ++i) {
         if (!memcmp(name, user_apps[i].name, strlen(user_apps[i].name) + 1)) {
-            return user_app_parse(&user_apps[i], image);
+            return user_app_parse(&user_apps[i], image) ? 0 : -ENOEXEC;
         }
     }
-    return false;
+    return -ENOENT;
 }
 
 long task_exec(struct trap_frame *frame, uintptr_t name)
@@ -255,10 +265,16 @@ long task_exec(struct trap_frame *frame, uintptr_t name)
     char filename[NAME_SIZE];
     struct user_image image;
     struct address_space replacement = {0};
-    if (!copy_user_name(&running_task->space, filename, name) ||
-        !parse_executable(filename, &image) ||
-        !address_space_init(&replacement, sv39_free_slot(), &image)) {
-        return -1;
+    int error = copy_user_name(&running_task->space, filename, name);
+    if (error) {
+        return error;
+    }
+    error = parse_executable(filename, &image);
+    if (error) {
+        return error;
+    }
+    if (!address_space_init(&replacement, sv39_free_slot(), &image)) {
+        return -ENOMEM;
     }
 
     /* 切换后仍在共享的内核栈上。保留 fd 表、PID 和亲属关系，重置用户寄存器。 */
@@ -273,7 +289,7 @@ long task_exec(struct trap_frame *frame, uintptr_t name)
             }
         }
         address_space_destroy(&replacement);
-        return -1;
+        return -EIO;
     }
     riscv_fence_i();
     address_space_destroy(&task->space);
@@ -288,33 +304,48 @@ long task_exec(struct trap_frame *frame, uintptr_t name)
     return 0;
 }
 
-long task_waitpid(long pid, uintptr_t status)
+long task_wait4(int pid, uintptr_t status, int options)
 {
-    struct task *parent = running_task;
-    for (size_t i = 0; i < USER_TASK_LIMIT; ++i) {
-        struct task *child = tasks[i];
-        if (child == NULL || child->parent != parent || (long)child->pid != pid) {
-            continue;
-        }
-        if (child->state != TASK_EXITED) {
-            parent->waiting_for = child;
-            parent->state = TASK_WAITING;
-            task_switch(&parent->context, &manager_context);
-        }
-        /* 写回失败时保留退出状态，允许父进程换一个地址重试。 */
-        if (status != 0 && !copy_to_user(&parent->space, status, &child->exit_status,
-                                         sizeof(child->exit_status))) {
-            return -1;
-        }
-        reap_task(child);
-        return pid;
+    if ((pid <= 0 && pid != -1) || (options & ~WNOHANG)) {
+        return -EINVAL;
     }
-    return -1;
+    struct task *parent = running_task;
+    for (;;) {
+        bool found = false;
+        for (size_t i = 0; i < USER_TASK_LIMIT; ++i) {
+            struct task *child = tasks[i];
+            if (!child || child->parent != parent || (pid != -1 && child->pid != (unsigned int)pid)) {
+                continue;
+            }
+            found = true;
+            if (child->state != TASK_EXITED) {
+                continue;
+            }
+            /* Linux wait 状态是 32 位。正常退出码在高字节，异常终止记录信号号。 */
+            int code = child->exit_status < 0 ? -child->exit_status : child->exit_status << 8;
+            if (status && !copy_to_user(&parent->space, status, &code, sizeof(code))) {
+                return -EFAULT; /* 保留退出记录供重试。 */
+            }
+            long result = child->pid;
+            reap_task(child);
+            return result;
+        }
+        if (!found) {
+            return -ECHILD;
+        }
+        if (options & WNOHANG) {
+            return 0;
+        }
+        parent->waiting_pid = pid;
+        parent->state = TASK_WAITING;
+        task_switch(&parent->context, &manager_context);
+    }
 }
 
 static void finish_task(struct task *task)
 {
-    kprintf("U-mode %s exited with status %ld\n", task->name, task->exit_status);
+    kprintf("U-mode %s exited with status %ld\n", task->name,
+            task->exit_status < 0 ? -1L : task->exit_status);
     release_resources(task);
     /* 没有 init 进程，孤儿退出时由管理器直接回收。 */
     for (size_t i = 0; i < USER_TASK_LIMIT; ++i) {
@@ -329,8 +360,9 @@ static void finish_task(struct task *task)
     struct task *parent = task->parent;
     if (parent == NULL) {
         reap_task(task);
-    } else if (parent->waiting_for == task) {
-        parent->waiting_for = NULL;
+    } else if (parent->state == TASK_WAITING &&
+               (parent->waiting_pid == -1 || parent->waiting_pid == (int)task->pid)) {
+        parent->waiting_pid = 0;
         parent->state = TASK_READY;
         list_add_tail(&parent->link, &ready);
     }

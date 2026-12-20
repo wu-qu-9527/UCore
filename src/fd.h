@@ -7,7 +7,7 @@
 #include "open_flags.h"
 #include "ucfs_format.h"
 
-enum { FD_LIMIT = 16 };
+enum { FD_LIMIT = 16, FD_READ = 1, FD_WRITE = 2 };
 enum file_kind { CONSOLE, REGULAR };
 
 /* fd 只属于一个进程。fork 后父子表项指向同一个对象，共享文件偏移。 */
