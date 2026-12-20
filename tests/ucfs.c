@@ -38,7 +38,7 @@ static void corrupt_field(size_t offset, uint32_t value)
 
 int main(int argc, char **argv)
 {
-    assert(argc == 2);
+    assert(argc == 2 || argc == 3);
     test_mount();
     FILE *file = fopen(argv[1], "rb");
     assert(file && fread(image, 1, sizeof(image), file) == sizeof(image));
@@ -57,5 +57,23 @@ int main(int argc, char **argv)
     test_mount();
     fail_read = UINT64_MAX;
     assert(ucfs_mount(&fs, disk));
+    if (argc == 3) {
+        unsigned char out[16];
+        assert(ucfs_read(&fs, "empty", 0, out, sizeof(out)) == 0);
+        assert(ucfs_read(&fs, "missing", 0, out, sizeof(out)) == -1);
+        assert(ucfs_read(&fs, "sample", 4094, out, sizeof(out)) == 6);
+        assert(!memcmp(out, "\xfe\xfftail", 6));
+        assert(ucfs_read(&fs, "sample", 4096, out, 4) == 4 && !memcmp(out, "tail", 4));
+        assert(ucfs_read(&fs, "sample", SIZE_MAX, out, 4) == 0);
+        assert(ucfs_read(&fs, "sample", 4100, out, SIZE_MAX) == 0);
+        fail_read = 56;
+        assert(ucfs_read(&fs, "sample", 0, out, 1) == -1);
+        fail_read = UINT64_MAX;
+        corrupt_field(12288, 65);
+        corrupt_field(8192 + INODE_DIRECT, ROOT_BLOCK);
+        corrupt_field(8192 + INODE_DIRECT, 2048);
+        corrupt_field(8192 + INODE_DIRECT, 4);
+        corrupt_field(8192 + INODE_SIZE, MAX_FILE_SIZE + 1);
+    }
     return 0;
 }

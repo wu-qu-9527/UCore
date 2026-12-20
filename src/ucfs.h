@@ -19,4 +19,7 @@ struct ucfs {
 /* 仅读取和验证磁盘，不格式化或修复损坏的镜像。 */
 bool ucfs_mount(struct ucfs *fs, struct block_device disk);
 
+/* 返回实际读取字节数，EOF 返回 0。名称无效、文件不存在或 I/O 失败返回 -1。 */
+long ucfs_read(struct ucfs *fs, const char *name, size_t offset, void *data, size_t size);
+
 #endif

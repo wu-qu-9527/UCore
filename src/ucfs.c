@@ -55,15 +55,138 @@ static bool valid_counts(const struct ucfs *fs)
            free_inodes == get_u32(fs->super + SB_FREE_INODES);
 }
 
+static bool valid_name(const char *name)
+{
+    if (!name || !name[0]) {
+        return false;
+    }
+    for (size_t i = 0; i < NAME_SIZE; ++i) {
+        if (!name[i]) {
+            return true;
+        }
+        if (name[i] == '/') {
+            return false;
+        }
+    }
+    return false;
+}
+
+static unsigned char *inode_at(struct ucfs *fs, uint32_t number)
+{
+    return fs->inodes + (number - 1) * RECORD_SIZE;
+}
+
+/* 目录项在挂载时已检查，0 号 inode 保留作未找到标记。 */
+static uint32_t lookup(const struct ucfs *fs, const char *name)
+{
+    for (size_t i = 0; i < INODE_COUNT; ++i) {
+        const unsigned char *entry = fs->root + i * RECORD_SIZE;
+        uint32_t number = get_u32(entry + ENTRY_INODE);
+        if (number && !memcmp(entry + ENTRY_NAME, name, strlen(name) + 1)) {
+            return number;
+        }
+    }
+    return 0;
+}
+
+static uint32_t direct_block(const unsigned char *inode, size_t index)
+{
+    return get_u32(inode + INODE_DIRECT + index * 4);
+}
+
+/* 用工作页重建块占用关系，拒绝共享、悬空或指向元数据的指针。 */
+static bool valid_directory(struct ucfs *fs)
+{
+    bool seen[INODE_COUNT] = {0};
+    memset(fs->scratch, 0, BLOCK_SIZE);
+    for (size_t i = 0; i < INODE_COUNT; ++i) {
+        const unsigned char *entry = fs->root + i * RECORD_SIZE;
+        uint32_t number = get_u32(entry + ENTRY_INODE);
+        if (!number) {
+            continue;
+        }
+        const char *name = (const char *)entry + ENTRY_NAME;
+        if (number > INODE_COUNT || seen[number - 1] || !valid_name(name) ||
+            lookup(fs, name) != number) {
+            return false;
+        }
+        seen[number - 1] = true;
+        const unsigned char *inode = inode_at(fs, number);
+        uint32_t length = get_u32(inode + INODE_SIZE);
+        if (length > MAX_FILE_SIZE) {
+            return false;
+        }
+        for (size_t j = 0; j < DIRECT_COUNT; ++j) {
+            uint32_t b = direct_block(inode, j);
+            if (j * BLOCK_SIZE >= length) {
+                if (b) {
+                    return false;
+                }
+                continue;
+            }
+            if (b < FIRST_DATA || b >= fs->blocks || !allocated(fs, b) ||
+                (fs->scratch[b / 8] & (1u << (b % 8)))) {
+                return false;
+            }
+            fs->scratch[b / 8] |= 1u << (b % 8);
+        }
+    }
+    for (size_t i = 0; i < INODE_COUNT; ++i) {
+        if (seen[i] != (get_u32(inode_at(fs, i + 1) + INODE_USED) != 0)) {
+            return false;
+        }
+    }
+    for (uint32_t b = FIRST_DATA; b < fs->blocks; ++b) {
+        if (allocated(fs, b) != ((fs->scratch[b / 8] & (1u << (b % 8))) != 0)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool ucfs_mount(struct ucfs *fs, struct block_device disk)
 {
     fs->mounted = false;
     fs->disk = disk;
     if (!disk.read_sector || !read_block(fs, SUPER_BLOCK, fs->super) || !valid_layout(fs) ||
         !read_block(fs, BITMAP_BLOCK, fs->bitmap) || !read_block(fs, INODE_BLOCK, fs->inodes) ||
-        !read_block(fs, ROOT_BLOCK, fs->root) || !valid_counts(fs)) {
+        !read_block(fs, ROOT_BLOCK, fs->root) || !valid_counts(fs) || !valid_directory(fs)) {
         return false;
     }
     fs->mounted = true;
     return true;
+}
+
+long ucfs_read(struct ucfs *fs, const char *name, size_t offset, void *data, size_t size)
+{
+    if (!fs->mounted || !valid_name(name) || (!data && size)) {
+        return -1;
+    }
+    uint32_t number = lookup(fs, name);
+    if (!number) {
+        return -1;
+    }
+    const unsigned char *inode = inode_at(fs, number);
+    uint32_t length = get_u32(inode + INODE_SIZE);
+    if (offset >= length) {
+        return 0;
+    }
+    if (size > length - offset) {
+        size = length - offset;
+    }
+    size_t done = 0;
+    while (done < size) {
+        size_t within = offset % BLOCK_SIZE;
+        size_t chunk = BLOCK_SIZE - within;
+        if (chunk > size - done) {
+            chunk = size - done;
+        }
+        if (!read_block(fs, direct_block(inode, offset / BLOCK_SIZE), fs->scratch)) {
+            return -1;
+        }
+        memcpy((unsigned char *)data + done, fs->scratch + within, chunk);
+        offset += chunk;
+        done += chunk;
+    }
+    return (long)done;
 }

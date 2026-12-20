@@ -26,3 +26,20 @@ echo "UCFS format and exclusive image creation passed."
 cc -std=c11 -Wall -Wextra -Werror -O2 tests/ucfs.c src/ucfs.c -o build/tests/ucfs
 build/tests/ucfs "$image"
 echo "UCFS mount passed."
+# 独立生成不连续的两个数据块和一个空文件。
+python3 - "$image" "$work/sample.raw" <<'PY'
+import struct
+import sys
+from pathlib import Path
+raw = bytearray(Path(sys.argv[1]).read_bytes())
+struct.pack_into("<II", raw, 28, 2042, 62)
+raw[4096] |= (1 << 4) | (1 << 7)
+struct.pack_into("<IIII", raw, 8192, 1, 4100, 7, 4)
+struct.pack_into("<I", raw, 8192 + 64, 1)
+struct.pack_into("<I32s", raw, 12288, 1, b"sample")
+struct.pack_into("<I32s", raw, 12288 + 64, 2, b"empty")
+raw[7*4096:8*4096] = bytes(range(256)) * 16
+raw[4*4096:4*4096+4] = b"tail"
+Path(sys.argv[2]).write_bytes(raw)
+PY
+build/tests/ucfs "$work/sample.raw" sample
