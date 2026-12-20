@@ -168,3 +168,14 @@ input_kernel = env.Program("build/tests/input.elf", [*common_objects, user_apps,
 env.Depends(input_kernel, linker_script)
 single_app("stdin_probe", "tests/stdin_probe.c")
 single_app("line_probe", "tests/line_probe.c")
+
+
+def disk_app(name):
+    obj = env.Object(f"build/usr/{name}.o", f"usr/{name}.c")
+    app = app_env.Program(f"build/usr/{name}.elf", [*app_support, line, obj])
+    app_env.Depends(app, app_linker_script)
+    strip = compiler.replace("gcc", "objcopy")
+    env.Command(f"build/disk/{name}", app, f'"{strip}" --strip-all $SOURCE $TARGET')
+
+
+disk_app("hello")
