@@ -20,3 +20,23 @@ with qemu("build/disk_exec.elf", work / "guest.log", work / "disk.raw", True) as
     guest.expect(b"U-mode check exited with status 0")
     guest.shutdown()
 PY
+./build.sh build/disk_process.elf build/disk/hello build/disk/status build/disk/fault
+PYTHONPATH=tests python3 -B - "$work" <<'PY'
+from pathlib import Path
+from serial_session import qemu
+import subprocess
+import sys
+
+work = Path(sys.argv[1])
+for version in ("UCFS", "disk"):
+    exe = Path("build/disk/hello").read_bytes().replace(b"Hello from UCFS!", f"Hello from {version}!".encode())
+    (work / "hello").write_bytes(exe)
+    image = work / f"process-{version}.raw"
+    subprocess.run([sys.executable, "tools/image.py", "--mkfs", work / "mkfs", image,
+                    f"hello={work}/hello", "status=build/disk/status", "fault=build/disk/fault"], check=True)
+    with qemu("build/disk_process.elf", work / f"{version}.log", image, True) as guest:
+        log = guest.expect(b"U-mode disk_process exited with status 0")
+        assert log.count(f"Hello from {version}!".encode()) == 13
+        assert b"exec failed" in log and b"User exception" in log
+        guest.shutdown()
+PY

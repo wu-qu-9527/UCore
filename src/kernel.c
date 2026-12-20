@@ -10,6 +10,7 @@
 #include "ucfs.h"
 #include "user_apps.h"
 #include "file_io.h"
+#include "fd.h"
 
 enum riscv_privilege_mode {
     RISCV_PRIVILEGE_U = 0,
@@ -142,7 +143,11 @@ void kernel_main(unsigned long hart_id, const void *dtb)
         panic("DBCN input failed");
     }
 #endif
+    size_t free_before_tasks = page_pool_available();
     task_manager_run(root);
+    if (free_before_tasks != page_pool_available() || !fd_pool_empty()) {
+        panic("User task resources still allocated");
+    }
     root_fs()->mounted = false;
     if (!virtio_mmio_stop_block()) {
         kprintf("VirtIO block reset timed out, queue pages retained\n");

@@ -67,3 +67,13 @@ bool fd_install_console(struct fd_table *empty)
     }
     return true;
 }
+
+bool fd_pool_empty(void)
+{
+    for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); ++i) {
+        if (files[i].refs) {
+            return false;
+        }
+    }
+    return true;
+}

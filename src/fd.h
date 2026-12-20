@@ -23,6 +23,7 @@ struct fd_table {
     struct open_file *slots[FD_LIMIT];
 };
 
+bool fd_pool_empty(void);
 bool fd_install_console(struct fd_table *empty);
 int fd_allocate(struct fd_table *table, enum file_kind kind, unsigned int mode);
 struct open_file *fd_get(const struct fd_table *table, long fd);

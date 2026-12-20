@@ -181,3 +181,6 @@ def disk_app(name, source=None):
 disk_app("hello")
 single_app("disk_exec", "tests/disk_exec.c")
 disk_app("check", "tests/check_exec.c")
+single_app("disk_process", "tests/disk_process.c")
+disk_app("status", "tests/disk_status.c")
+disk_app("fault", "tests/disk_fault.c")
