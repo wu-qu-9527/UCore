@@ -12,9 +12,9 @@ if [[ ${1:-} != --no-disk ]]; then
     image=${1:-build/shell.raw}
     # 首次启动只创建默认镜像，显式传入的路径必须已存在。
     if (( $# == 0 )) && [[ ! -e $image ]]; then
-        ./build.sh build/disk/hello
+        ./build.sh build/disk/hello build/disk/save build/disk/show
         cc -std=c11 -Wall -Wextra -O2 tools/mkfs.c -o build/mkfs
-        python3 tools/image.py "$image" hello=build/disk/hello
+        python3 tools/image.py "$image" hello=build/disk/hello save=build/disk/save show=build/disk/show
     fi
     [[ -f $image ]] || { echo "Missing image: $image" >&2; exit 1; }
     disk=(-global virtio-mmio.force-legacy=false

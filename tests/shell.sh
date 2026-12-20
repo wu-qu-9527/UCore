@@ -19,11 +19,11 @@ with qemu("build/shell.elf", "build/shell-nodisk.log") as guest:
     assert b"ucore> " not in guest.expect(b"U-mode shell exited with status 0")
     guest.shutdown()
 PY
-./build.sh build/disk/hello build/disk/fault build/disk/status build/disk/ask
+./build.sh build/disk/hello build/disk/fault build/disk/status build/disk/ask build/disk/save build/disk/show
 work=$(mktemp -d build/shell.XXXXXXXX)
 cc -std=c11 -Wall -Wextra -O2 tools/mkfs.c -o "$work/mkfs"
 python3 tools/image.py --mkfs "$work/mkfs" "$work/disk.raw" hello=build/disk/hello \
-    fault=build/disk/fault status=build/disk/status ask=build/disk/ask
+    fault=build/disk/fault status=build/disk/status ask=build/disk/ask save=build/disk/save show=build/disk/show
 PYTHONPATH=tests python3 -B - "$work" <<'PY'
 from pathlib import Path
 from serial_session import qemu
@@ -41,6 +41,27 @@ with qemu("build/shell.elf", work / "commands.log", work / "disk.raw") as guest:
     assert prompt not in guest.expect(b"child input> ")
     guest.send(b"z")
     assert b"child received z" in guest.expect(prompt)
+    for note in (b"first long note", b"short"):
+        guest.send(b"save\n")
+        guest.expect(b"note> ")
+        guest.send(note + b"\n")
+        assert b"saved" in guest.expect(prompt)
+        guest.send(b"show\n")
+        result = guest.expect(prompt).replace(b"\r", b"")
+        assert b"\n" + note + b"\n" in result
     guest.send(b"exit\n")
     guest.shutdown()
+
+before = (work / "disk.raw").read_bytes()
+with qemu("build/shell.elf", work / "readonly.log", work / "disk.raw", True) as guest:
+    guest.expect(prompt)
+    guest.send(b"show\n")
+    assert b"\nshort\n" in guest.expect(prompt).replace(b"\r", b"")
+    guest.send(b"save\n")
+    guest.expect(b"note> ")
+    guest.send(b"must not persist\n")
+    assert b"cannot open note for writing" in guest.expect(prompt)
+    guest.send(b"exit\n")
+    guest.shutdown()
+assert (work / "disk.raw").read_bytes() == before
 PY
