@@ -61,6 +61,13 @@ for readonly in 0 1; do
         --qemu-args -drive "$drive,readonly=${modes[readonly]}" "${disk_args[@]}"
 done
 
+./build.sh build/tests/storage.elf
+timeout 15 "${QEMU:-qemu-system-riscv64}" -machine virt -bios "$UCORE_BIOS" -smp 1 -m 128 \
+    -display none -serial stdio -monitor none -kernel build/tests/storage.elf \
+    -drive "$drive" "${disk_args[@]}" > "$work/read.log"
+grep -q "^Storage probe passed" "$work/read.log"
+grep -q "^Shutdown." "$work/read.log"
+
 # 整盘校验同时覆盖长度、首尾标记和中间的空白扇区。
 sha256sum --check "$work/disk.sha256"
-echo "Storage test passed: all three boots succeeded and the 8 MiB image is unchanged."
+echo "Storage test passed: sector reads passed and the 8 MiB image is unchanged."

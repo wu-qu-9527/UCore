@@ -21,4 +21,7 @@ bool virtio_mmio_start_block(struct memory_range window);
 /* 停止提交并复位设备。复位超时返回 false，队列页保持隔离，可重试复位。 */
 bool virtio_mmio_stop_block(void);
 
+/* 串行读取一个 512 字节扇区，失败时不修改调用方缓冲区。 */
+bool virtio_read_sector(uint64_t sector, void *data);
+
 #endif

@@ -65,7 +65,6 @@ objects = [
     env.Object("build/timer.o", f"{riscv_dir}/timer.c"),
     env.Object("build/trap.o", f"{riscv_dir}/trap.c"),
     env.Object("build/trap_entry.o", f"{riscv_dir}/trap.S"),
-    env.Object("build/kernel.o", "src/kernel.c"),
     env.Object("build/boot_memory.o", "src/boot_memory.c"),
     env.Object("build/page_pool.o", "src/page_pool.c"),
     env.Object("build/kmalloc.o", "src/kmalloc.c"),
@@ -77,6 +76,8 @@ objects = [
     env.Object("build/kprintf.o", "src/kprintf.c"),
     *libfdt_objects,
 ]
+common_objects = objects
+objects = [*common_objects, env.Object("build/kernel.o", "src/kernel.c")]
 user_apps = env.Object("build/user_apps.o", "src/user_apps.c")
 kernel = env.Program("build/kernel.elf", [*objects, user_apps])
 env.Depends(kernel, linker_script)
@@ -121,3 +122,9 @@ process_images = env.Object("build/tests/process_images.o", "tests/user_images.S
 env.Depends(process_images, process_apps)
 process_kernel = env.Program("build/tests/process.elf", [*test_objects, process_images])
 env.Depends(process_kernel, linker_script)
+
+# Only the explicit storage test kernel runs disk probes.
+storage_main = env.Object("build/tests/storage_main.o", "src/kernel.c", CPPDEFINES=["STORAGE_TEST"])
+storage_probe = env.Object("build/tests/storage_probe.o", "tests/storage_probe.c")
+storage_kernel = env.Program("build/tests/storage.elf", [*common_objects, user_apps, storage_main, storage_probe])
+env.Depends(storage_kernel, linker_script)

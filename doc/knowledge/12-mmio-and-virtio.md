@@ -248,7 +248,7 @@ RISC-V 的 `fence` 用 `r/w` 表示普通内存读写，`i/o` 表示设备输入
 ./tests/storage.sh
 ```
 
-找到脚本输出的 `Storage test directory`，在对应目录查看 `virt.dts` 和 `virtio-mmio.txt`。选取任意一条记录，按第 2 节计算 `DeviceID` 的物理地址。本机无盘时报告 `VirtIO block device absent`，挂盘时报告 `VirtIO block device pa=0x10001000 va=0x40007000`。两种挂盘方式均报告 `sectors=16384`（8 MiB ÷ 512 字节），可写盘报告 `read_only=0`，只读盘报告 `read_only=1`。两种挂盘方式都会报告 `VirtIO block queue ready`。目前尚未提交磁盘请求，后续读写见[第六阶段规划](../planning/plan.md)。
+找到脚本输出的 `Storage test directory`，在对应目录查看 `virt.dts` 和 `virtio-mmio.txt`。选取任意一条记录，按第 2 节计算 `DeviceID` 的物理地址。本机无盘时报告 `VirtIO block device absent`，挂盘时报告 `VirtIO block device pa=0x10001000 va=0x40007000`。两种挂盘方式均报告 `sectors=16384`（8 MiB ÷ 512 字节），可写盘报告 `read_only=0`，只读盘报告 `read_only=1`。两种挂盘方式都会报告 `VirtIO block queue ready`。独立测试内核读取首尾标记，默认内核不提交磁盘请求。后续读写见[第六阶段规划](../planning/plan.md)。
 
 | 观察结果 | 优先检查 |
 | --- | --- |

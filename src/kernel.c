@@ -105,6 +105,13 @@ static void init_devices(const struct fdt_info *info, const struct memory_map *m
         return;
     }
     kprintf("VirtIO block queue ready\n");
+#ifdef STORAGE_TEST
+    extern bool storage_probe(const struct virtio_block_info *info);
+    if (!storage_probe(&block)) {
+        panic("Storage probe failed");
+    }
+    kprintf("Storage probe passed\n");
+#endif
 }
 
 void kernel_main(unsigned long hart_id, const void *dtb)

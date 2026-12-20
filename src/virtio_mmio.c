@@ -4,6 +4,8 @@
 #include "arch/riscv/sv39.h"
 #include "arch/riscv/timer.h"
 #include "page_pool.h"
+#include "memory.h"
+#include "virtio_ring.h"
 
 /* VirtIO 1.2 §4.2.2。VIRTIO_MMIO_* 是相对 MMIO 窗口基址的字节偏移。 */
 enum {
@@ -22,6 +24,9 @@ enum {
     VIRTIO_MMIO_QUEUE_NUM_MAX = 0x034, /* 只读，最大描述符数，0 表示队列不存在。 */
     VIRTIO_MMIO_QUEUE_NUM = 0x038,     /* 只写，驱动选定的描述符数。 */
     VIRTIO_MMIO_QUEUE_READY = 0x044,   /* 读写，写 1 后设备可以访问队列。 */
+    VIRTIO_MMIO_QUEUE_NOTIFY = 0x050,     /* 写队列号，通知设备读取可用环。 */
+    VIRTIO_MMIO_INTERRUPT_STATUS = 0x060, /* 读取待确认的队列和配置事件。 */
+    VIRTIO_MMIO_INTERRUPT_ACK = 0x064,    /* 写 1 确认对应事件。 */
     VIRTIO_MMIO_STATUS = 0x070,            /* 读写，记录初始化状态，写 0 复位设备。 */
     /* 队列物理地址只写，低 32 位在下列偏移，高 32 位紧随其后。 */
     VIRTIO_MMIO_QUEUE_DESC_LOW = 0x080,   /* 描述符表。 */
@@ -85,10 +90,6 @@ enum {
 
 /* 单个块设备使用队列 0。一次请求占用三个描述符，最小可用的 2 的幂为 4。 */
 enum {
-    QUEUE_SIZE = 4,
-};
-
-enum {
     DESC_PAGE,
     AVAIL_PAGE,
     USED_PAGE,
@@ -98,14 +99,16 @@ enum {
 
 /* VirtIO 1.2 §2.7。两种环的大小均包含末尾的可选事件字段。 */
 _Static_assert(QUEUE_SIZE >= 3 && (QUEUE_SIZE & (QUEUE_SIZE - 1)) == 0, "Invalid queue size");
-_Static_assert(16 * QUEUE_SIZE <= SV39_PAGE_SIZE, "Descriptor table exceeds one page");
-_Static_assert(6 + 2 * QUEUE_SIZE <= SV39_PAGE_SIZE, "Available ring exceeds one page");
-_Static_assert(6 + 8 * QUEUE_SIZE <= SV39_PAGE_SIZE, "Used ring exceeds one page");
-_Static_assert(16 + 512 + 1 <= SV39_PAGE_SIZE, "Block request exceeds one page");
+_Static_assert(sizeof(struct virtq_desc) * QUEUE_SIZE <= SV39_PAGE_SIZE, "Descriptor table exceeds one page");
+_Static_assert(sizeof(struct virtq_avail) <= SV39_PAGE_SIZE, "Available ring exceeds one page");
+_Static_assert(sizeof(struct virtq_used) <= SV39_PAGE_SIZE, "Used ring exceeds one page");
+_Static_assert(sizeof(struct virtio_request) <= SV39_PAGE_SIZE, "Block request exceeds one page");
 
 static struct {
     uintptr_t base;
     uintptr_t pages[QUEUE_PAGES];
+    struct virtio_block_info info;
+    uint16_t completed;
     enum {
         QUEUE_IDLE,       /* 没有已发布的队列。 */
         QUEUE_PUBLISHED,  /* 设备可能访问队列，复位成功前禁止回收。 */
@@ -200,11 +203,12 @@ bool virtio_mmio_negotiate_block(struct memory_range window, struct virtio_block
     }
 
     /* 所有检查通过后再填写输出。此时尚未建立请求队列，暂不设置 DRIVER_OK。 */
-    *info = (struct virtio_block_info){
+    queue.info = (struct virtio_block_info){
         .sectors = sectors,
         .read_only = (low & VIRTIO_BLK_F_RO) != 0,
         .flush_offered = (low & VIRTIO_BLK_F_FLUSH) != 0,
     };
+    *info = queue.info;
     return true;
 
 fail:
@@ -274,6 +278,7 @@ bool virtio_mmio_start_block(struct memory_range window)
     }
 
     queue.base = base;
+    queue.completed = 0;
     mmio_write32(base + VIRTIO_MMIO_QUEUE_NUM, QUEUE_SIZE);
     write_queue_address(base + VIRTIO_MMIO_QUEUE_DESC_LOW, queue.pages[DESC_PAGE]);
     write_queue_address(base + VIRTIO_MMIO_QUEUE_DRIVER_LOW, queue.pages[AVAIL_PAGE]);
@@ -302,4 +307,72 @@ fail:
     status = mmio_read32(base + VIRTIO_MMIO_STATUS);
     mmio_write32(base + VIRTIO_MMIO_STATUS, status | STATUS_FAILED);
     return false;
+}
+
+_Static_assert(sizeof(struct virtq_desc) == 16, "Invalid descriptor layout");
+_Static_assert(offsetof(struct virtio_request, data) == 16, "Invalid request header");
+
+/* 页池恒等映射，描述符中写入的地址也是设备可见的客体物理地址。 */
+static void publish_request(void)
+{
+    volatile struct virtq_avail *avail = (void *)queue.pages[AVAIL_PAGE];
+    avail->ring[queue.completed % QUEUE_SIZE] = 0;
+    /* 先发布描述符和环条目，再更新索引。mmio_write32 的屏障保证索引先于通知可见。 */
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    avail->index = (uint16_t)(queue.completed + 1);
+    mmio_write32(queue.base + VIRTIO_MMIO_QUEUE_NOTIFY, 0);
+}
+
+static bool wait_for_completion(uint32_t expected_length)
+{
+    volatile struct virtq_used *used = (void *)queue.pages[USED_PAGE];
+    uint64_t start = timer_now();
+    while (used->index == queue.completed) {
+        if (timer_now() - start >= TIMEOUT_TICKS) {
+            goto abort;
+        }
+    }
+
+    /* 设备最后更新 index。观察到变化后，才能消费完成条目和 DMA 写入的数据。 */
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    uint16_t slot = queue.completed % QUEUE_SIZE;
+    uint16_t next = (uint16_t)(queue.completed + 1);
+    uint32_t events = mmio_read32(queue.base + VIRTIO_MMIO_INTERRUPT_STATUS) & 3;
+    if (events != 0) {
+        mmio_write32(queue.base + VIRTIO_MMIO_INTERRUPT_ACK, events);
+    }
+    /* 配置变化时容量可能已过期，停止使用旧配置。 */
+    if ((events & 2) || used->index != next || used->ring[slot].id != 0 ||
+        used->ring[slot].length != expected_length ||
+        (mmio_read32(queue.base + VIRTIO_MMIO_STATUS) & (STATUS_DEVICE_NEEDS_RESET | STATUS_FAILED))) {
+        goto abort;
+    }
+    queue.completed = next;
+    return true;
+
+abort:
+    virtio_mmio_stop_block();
+    return false;
+}
+
+bool virtio_read_sector(uint64_t sector, void *data)
+{
+    if (queue.state != QUEUE_RUNNING || data == NULL || sector >= queue.info.sectors) {
+        return false;
+    }
+    struct virtio_request *request = (void *)queue.pages[REQUEST_PAGE];
+    struct virtq_desc *desc = (void *)queue.pages[DESC_PAGE];
+    request->type = 0; /* VIRTIO_BLK_T_IN */
+    request->reserved = 0;
+    request->sector = sector;
+    request->status = 0xff;
+    desc[0] = (struct virtq_desc){(uintptr_t)request, 16, DESC_NEXT, 1};
+    desc[1] = (struct virtq_desc){(uintptr_t)request->data, 512, DESC_NEXT | DESC_WRITE, 2};
+    desc[2] = (struct virtq_desc){(uintptr_t)&request->status, 1, DESC_WRITE, 0};
+    publish_request();
+    if (!wait_for_completion(513) || request->status != 0) {
+        return false;
+    }
+    memcpy(data, request->data, 512);
+    return true;
 }
