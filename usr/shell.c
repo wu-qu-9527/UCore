@@ -3,6 +3,47 @@
 #include "syscall.h"
 #include "../src/memory.h"
 
+static void report_status(long status)
+{
+    char digits[22];
+    char *p = digits + sizeof(digits);
+    *--p = '\n';
+    unsigned long value = status < 0 ? 0UL - (unsigned long)status : (unsigned long)status;
+    do {
+        *--p = '0' + value % 10;
+        value /= 10;
+    } while (value);
+    if (status < 0) {
+        *--p = '-';
+    }
+    user_write_all(2, "exit status ", 12);
+    user_write_all(2, p, digits + sizeof(digits) - p);
+}
+
+static void run_program(const char *name)
+{
+    long pid = user_fork();
+    if (pid < 0) {
+        user_write_all(2, "fork failed\n", 12);
+        return;
+    }
+    if (!pid) {
+        user_exec(name);
+        user_write_all(2, "cannot execute: ", 16);
+        user_write_all(2, name, strlen(name));
+        user_write_all(2, "\n", 1);
+        user_exit(127);
+    }
+
+    /* 只有父进程返回命令循环。等待期间终端输入由前台子进程消费。 */
+    long status;
+    if (user_waitpid(pid, &status) != pid) {
+        user_write_all(2, "wait failed\n", 12);
+    } else if (status) {
+        report_status(status);
+    }
+}
+
 void user_main(void)
 {
     char line[128];
@@ -32,7 +73,7 @@ void user_main(void)
             user_write_all(2, "invalid command\n", 16);
             break;
         case RUN_PROGRAM:
-            user_write_all(2, "unknown command\n", 16);
+            run_program(name);
             break;
         }
     }

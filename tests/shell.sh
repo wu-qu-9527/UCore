@@ -19,3 +19,28 @@ with qemu("build/shell.elf", "build/shell-nodisk.log") as guest:
     assert b"ucore> " not in guest.expect(b"U-mode shell exited with status 0")
     guest.shutdown()
 PY
+./build.sh build/disk/hello build/disk/fault build/disk/status build/disk/ask
+work=$(mktemp -d build/shell.XXXXXXXX)
+cc -std=c11 -Wall -Wextra -O2 tools/mkfs.c -o "$work/mkfs"
+python3 tools/image.py --mkfs "$work/mkfs" "$work/disk.raw" hello=build/disk/hello \
+    fault=build/disk/fault status=build/disk/status ask=build/disk/ask
+PYTHONPATH=tests python3 -B - "$work" <<'PY'
+from pathlib import Path
+from serial_session import qemu
+import sys
+
+work = Path(sys.argv[1])
+prompt = b"ucore> "
+with qemu("build/shell.elf", work / "commands.log", work / "disk.raw") as guest:
+    guest.expect(prompt)
+    for command, output in [(b"missing", b"cannot execute: missing"), (b"fault", b"exit status -1"),
+                            (b"status", b"exit status 42"), (b"hello", b"Hello from UCFS!")]:
+        guest.send(command + b"\n")
+        assert output in guest.expect(prompt)
+    guest.send(b"ask\n")
+    assert prompt not in guest.expect(b"child input> ")
+    guest.send(b"z")
+    assert b"child received z" in guest.expect(prompt)
+    guest.send(b"exit\n")
+    guest.shutdown()
+PY
