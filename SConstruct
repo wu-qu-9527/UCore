@@ -130,3 +130,11 @@ storage_main = env.Object("build/tests/storage_main.o", "src/kernel.c", CPPDEFIN
 storage_probe = env.Object("build/tests/storage_probe.o", "tests/storage_probe.c")
 storage_kernel = env.Program("build/tests/storage.elf", [*common_objects, user_apps, storage_main, storage_probe])
 env.Depends(storage_kernel, linker_script)
+
+# Separate probes ensure the second boot has no create/write test path.
+for phase in ("write", "read"):
+    probe = env.Object(f"build/tests/persist_{phase}.o", "tests/storage_persist.c",
+                       CPPDEFINES=[f"PERSIST_{phase.upper()}"])
+    kernel_image = env.Program(f"build/tests/persist_{phase}.elf",
+                               [*common_objects, user_apps, storage_main, probe])
+    env.Depends(kernel_image, linker_script)
