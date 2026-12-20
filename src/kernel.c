@@ -100,6 +100,11 @@ static void init_devices(const struct fdt_info *info, const struct memory_map *m
     kprintf("VirtIO block sectors=%lu read_only=%u flush_offered=%u\n",
             (unsigned long)block.sectors, (unsigned int)block.read_only,
             (unsigned int)block.flush_offered);
+    if (!virtio_mmio_start_block(window)) {
+        kprintf("VirtIO block queue initialization failed\n");
+        return;
+    }
+    kprintf("VirtIO block queue ready\n");
 }
 
 void kernel_main(unsigned long hart_id, const void *dtb)
@@ -119,6 +124,9 @@ void kernel_main(unsigned long hart_id, const void *dtb)
     uintptr_t root = init_paging(&info, &mmio);
     init_devices(&info, &mmio);
     task_manager_run(root);
+    if (!virtio_mmio_stop_block()) {
+        kprintf("VirtIO block reset timed out, queue pages retained\n");
+    }
 
     kprintf("Shutdown.\n");
     sbi_shutdown();

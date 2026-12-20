@@ -15,4 +15,10 @@ struct virtio_block_info {
 /* 对已探测的块设备复位、协商特性并读取容量。成功时停在 FEATURES_OK，失败不修改 info。 */
 bool virtio_mmio_negotiate_block(struct memory_range window, struct virtio_block_info *info);
 
+/* 特性协商成功后，为同一块设备建立队列 0 并设置 DRIVER_OK。 */
+bool virtio_mmio_start_block(struct memory_range window);
+
+/* 停止提交并复位设备。复位超时返回 false，队列页保持隔离，可重试复位。 */
+bool virtio_mmio_stop_block(void);
+
 #endif

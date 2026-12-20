@@ -111,6 +111,10 @@ if args.expected_block_pa is not None:
         fail("unexpected VirtIO read-only flag.", result)
     print(line)
     shutdown_index += 1
+    if shutdown_index >= len(lines) or lines[shutdown_index] != "VirtIO block queue ready":
+        fail("expected a ready VirtIO request queue.", result)
+    print(lines[shutdown_index])
+    shutdown_index += 1
 if lines[shutdown_index:] != ["Shutdown."]:
     fail("expected shutdown without user tasks.", result)
 
