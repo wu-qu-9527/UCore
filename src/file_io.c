@@ -1,3 +1,4 @@
+#include "ucfs.h"
 #include "file_io.h"
 #include "arch/riscv/sbi.h"
 #include "arch/riscv/sv39.h"
@@ -44,4 +45,11 @@ long sys_write(long fd, uintptr_t address, size_t size)
         }
     }
     return (long)written;
+}
+
+/* 当前只挂载一个根目录，所有用户任务共享其工作区。 */
+struct ucfs *root_fs(void)
+{
+    static struct ucfs root;
+    return &root;
 }

@@ -176,7 +176,7 @@ long ucfs_read(struct ucfs *fs, const char *name, size_t offset, void *data, siz
     return (long)done;
 }
 
-static bool writable(const struct ucfs *fs)
+bool ucfs_writable(const struct ucfs *fs)
 {
     return fs->mounted && !fs->disk.read_only && fs->disk.write_sector && fs->disk.flush;
 }
@@ -198,7 +198,7 @@ static bool sync_metadata(struct ucfs *fs, bool new_entry)
 
 bool ucfs_create(struct ucfs *fs, const char *name)
 {
-    if (!writable(fs) || !valid_name(name) || lookup(fs, name)) {
+    if (!ucfs_writable(fs) || !valid_name(name) || lookup(fs, name)) {
         return false;
     }
     for (size_t i = 0; i < INODE_COUNT; ++i) {
@@ -230,7 +230,7 @@ static size_t blocks_for(size_t size)
 
 long ucfs_write(struct ucfs *fs, const char *name, size_t offset, const void *data, size_t size)
 {
-    if (!writable(fs) || !valid_name(name) || (!data && size)) {
+    if (!ucfs_writable(fs) || !valid_name(name) || (!data && size)) {
         return -1;
     }
     uint32_t number = lookup(fs, name);
@@ -281,4 +281,13 @@ rollback:
     put_u32(inode + INODE_SIZE, length);
     ucfs_release_from(fs, inode, blocks_for(length));
     return -1;
+}
+
+long ucfs_size(const struct ucfs *fs, const char *name)
+{
+    if (!fs->mounted || !valid_name(name)) {
+        return -1;
+    }
+    uint32_t number = lookup(fs, name);
+    return number ? (long)get_u32(fs->inodes + (number - 1) * RECORD_SIZE + INODE_SIZE) : -1;
 }

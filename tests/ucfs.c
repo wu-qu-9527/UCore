@@ -58,6 +58,8 @@ int main(int argc, char **argv)
     fail_read = UINT64_MAX;
     assert(ucfs_mount(&fs, disk));
     if (argc == 3) {
+        assert(ucfs_size(&fs, "sample") == 4100 && ucfs_size(&fs, "empty") == 0);
+        assert(!ucfs_writable(&fs) && ucfs_size(&fs, "missing") == -1);
         unsigned char out[16];
         assert(ucfs_read(&fs, "empty", 0, out, sizeof(out)) == 0);
         assert(ucfs_read(&fs, "missing", 0, out, sizeof(out)) == -1);

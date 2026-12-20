@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+struct ucfs *root_fs(void);
 long sys_write(long fd, uintptr_t address, size_t size);
 
 #endif

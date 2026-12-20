@@ -7,6 +7,9 @@
 #include "page_pool.h"
 #include "task.h"
 #include "virtio_mmio.h"
+#include "ucfs.h"
+#include "user_apps.h"
+#include "file_io.h"
 
 enum riscv_privilege_mode {
     RISCV_PRIVILEGE_U = 0,
@@ -105,6 +108,9 @@ static void init_devices(const struct fdt_info *info, const struct memory_map *m
         return;
     }
     kprintf("VirtIO block queue ready\n");
+    if (user_apps[0].name && !ucfs_mount(root_fs(), virtio_block_device())) {
+        kprintf("UCFS unavailable\n");
+    }
 #ifdef STORAGE_TEST
     extern bool storage_probe(struct block_device disk);
     if (!storage_probe(virtio_block_device())) {
@@ -131,6 +137,7 @@ void kernel_main(unsigned long hart_id, const void *dtb)
     uintptr_t root = init_paging(&info, &mmio);
     init_devices(&info, &mmio);
     task_manager_run(root);
+    root_fs()->mounted = false;
     if (!virtio_mmio_stop_block()) {
         kprintf("VirtIO block reset timed out, queue pages retained\n");
     }
