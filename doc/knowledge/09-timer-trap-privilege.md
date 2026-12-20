@@ -39,11 +39,11 @@ if ((frame->sstatus & SSTATUS_SPP) != 0) {
 
 ## 在 QEMU 中验证
 
-在项目根目录构建内核，然后使用虚拟指令计时观察抢占。串口应累计输出 10000 个 `A` 和 10000 个 `B`，两种字符按时间片分批出现。中断跟踪中的 `desc=s_timer` 表示定时器中断，冒烟测试还会检查一个 App 被抢占后能继续输出。
+睡眠测试中，任务 B 在唤醒后持续计算，任务 A 应在 B 完成前被唤醒并恢复执行。中断跟踪中的 `desc=s_timer` 表示定时器中断。
 
 ```bash
-./build.sh
-./tests/boot.sh
-./run.sh -icount shift=8 -d int -D build/rr-timer.log
+. ./env.sh
+./tests/user_sleep.sh
+"${QEMU:-qemu-system-riscv64}" -machine virt -bios "$UCORE_BIOS" -smp 1 -nographic -kernel build/tests/sleep.elf -icount shift=5,sleep=off -d int -D build/rr-timer.log
 rg 'desc=s_timer' build/rr-timer.log
 ```

@@ -83,13 +83,14 @@ M 模式有对应的一组寄存器。`mtvec` 指定入口，`mcause`、`mepc`�
 
 ## 在本机验证和排查
 
-在 Linux 上从仓库根目录运行以下命令。串口应输出 10000 个 `A`、10000 个 `B`、两个 App 的退出状态和 `Shutdown.`。每批字符的数量取决于任务在时间片内的执行进度。
+默认内核完成初始化后打印 `Shutdown.`。在 Linux 上运行以下命令检查启动流程，再使用睡眠测试观察定时器抢占。
 
 ```bash
 . ./env.sh
 ./build.sh
 ./run.sh
 ./tests/boot.sh
+./tests/user_sleep.sh
 ```
 
 在 Windows 上从仓库根目录运行对应的 PowerShell 命令。
@@ -101,10 +102,10 @@ M 模式有对应的一组寄存器。`mtvec` 指定入口，`mcause`、`mepc`�
 .\tests\boot.ps1
 ```
 
-要对照异步中断和同步异常，开启 QEMU 中断跟踪，再查看陷阱处理函数的反汇编。Linux 示例采用 `-icount shift=8`，以虚拟指令时间稳定触发抢占。
+要对照异步中断和同步异常，开启 QEMU 中断跟踪，再查看陷阱处理函数的反汇编。Linux 示例采用 `-icount shift=5,sleep=off`，以虚拟指令时间稳定触发抢占。
 
 ```bash
-./run.sh -icount shift=8 -d int -D build/timer-trace.log
+"${QEMU:-qemu-system-riscv64}" -machine virt -bios "$UCORE_BIOS" -smp 1 -nographic -kernel build/tests/sleep.elf -icount shift=5,sleep=off -d int -D build/timer-trace.log
 grep -E 'desc=(s_timer|user_ecall|supervisor_ecall)' build/timer-trace.log
 riscv64-unknown-elf-objdump -d --disassemble=supervisor_trap_vector build/kernel.elf
 riscv64-unknown-elf-objdump -d --disassemble=supervisor_trap build/kernel.elf

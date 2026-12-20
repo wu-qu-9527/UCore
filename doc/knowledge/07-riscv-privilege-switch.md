@@ -1,12 +1,12 @@
 # RISC-V 特权级切换
 
-UCore 启动时先由 M 态的 OpenSBI 把控制权交给 S 态内核。内核启用 Sv39 后，轮流执行两个 U 态 App。第一个打印 10000 次 `A`，第二个打印 10000 次 `B`。定时器按 10 ms 时间片触发轮转。两个 App 退出后，内核请求关机。 [内核启动代码](../../src/kernel.c) · [用户程序](../../usr/print_a.c)
+OpenSBI 从 M 态把控制权交给 S 态内核。默认内核没有用户任务，完成初始化后关机。下图展示测试内核中两个 U 态任务都就绪时的轮转。 [内核启动代码](../../src/kernel.c) · [睡眠测试程序](../../tests/user_sleep.c)
 
 ```mermaid
 sequenceDiagram
-    participant A as U 态 print_a
+    participant A as U 态 test_a
     participant S as S 态任务管理器
-    participant B as U 态 print_b
+    participant B as U 态 test_b
     Note over S: 装载两个 ELF 并建立各自的页表
     S->>A: 设置 10 ms 时间片，激活 A 的页表并首次 sret
     loop 两个任务均就绪时轮转
@@ -27,7 +27,7 @@ OpenSBI 将 `mstatus.MPP` 设为 S 态，将 `mepc` 设为内核入口 `_start` 
 
 ## 内核从 S 态进入 U 态
 
-SCons 将 `usr/` 中的两个 App 分别链接为 `build/usr/print_a.elf` 和 `build/usr/print_b.elf`，入口均为各自的 `user_main`。内核镜像内嵌这两份 ELF，每个示例 ELF 含三个 `PT_LOAD` 段。每个任务有独立的全局变量和用户栈。 [App 链接脚本](../../usr/app.ld) · [ELF 装载代码](../../src/user_apps.c)
+睡眠测试内核内嵌两份 `build/tests/user_sleep.elf`，入口均为 `user_main`。每个任务有独立的全局变量和用户栈。 [App 链接脚本](../../usr/app.ld) · [ELF 装载代码](../../src/user_apps.c)
 
 启用 Sv39 后，任务管理器先调用 [`user_app_parse()`](../../src/user_apps.c) 校验 ELF，再将解析结果交给 [`address_space_init()`](../../src/address_space.c) 建立独立页表、分配一页用户栈并装入代码。装载完成后，任务管理器执行 `fence.i` 同步指令读取。首次分派时，内核激活任务的页表，将 ELF 头中的 `e_entry` 和当前 App 的栈顶传给 `user_run()`。汇编入口依次做以下准备。
 
@@ -76,7 +76,7 @@ csrrw sp, sscratch, sp
 
 ## 用户程序退出后回到 `task_start()`
 
-每个 App 完成 10000 次打印后，通过 `USER_SYS_EXIT` 以状态 `0` 退出。`trap_handle()` 返回 `true`，汇编跳到 `.Luser_exit`。它取出退出状态，释放本次 trap 保存的用户现场，再恢复 `user_run()` 进入 U 态前保存的内核寄存器、内核栈和 `sstatus`。此时 CPU 已在 S 态，普通的 `ret` 使用恢复后的 `ra` 回到 `task_start()`。任务记录退出状态后切回任务管理器，由管理器继续调度就绪任务。任务管理器运行完两个 App 后返回，内核调用 OpenSBI 关机。 [用户程序](../../usr/print_a.c) · [退出路径](../../src/arch/riscv/trap.S) · [内核启动流程](../../src/kernel.c)
+测试任务正常结束时，通过 `USER_SYS_EXIT` 以状态 `0` 退出。`trap_handle()` 返回 `true`，汇编跳到 `.Luser_exit`。它取出退出状态，释放本次 trap 保存的用户现场，再恢复 `user_run()` 进入 U 态前保存的内核寄存器、内核栈和 `sstatus`。此时 CPU 已在 S 态，普通的 `ret` 使用恢复后的 `ra` 回到 `task_start()`。任务记录退出状态后切回任务管理器，由管理器继续调度就绪任务。任务管理器运行完两个 App 后返回，内核调用 OpenSBI 关机。 [用户程序](../../usr/test_a.c) · [退出路径](../../src/arch/riscv/trap.S) · [内核启动流程](../../src/kernel.c)
 
 如果 U 态程序触发页故障或非法指令等同步异常，内核记录 `scause`、`sepc` 和 `stval`，通过同一条退出路径返回状态 `-1`。调度器随后继续运行其他就绪任务。S 态异常会记录诊断信息并请求关机。 [异常处理](../../src/arch/riscv/trap.c)
 
@@ -87,8 +87,8 @@ csrrw sp, sscratch, sp
 ```bash
 . ./env.sh
 ./build.sh
-./tests/boot.sh
-./run.sh -icount shift=8 -d int -D build/privilege-trace.log
+./tests/user_sleep.sh
+"${QEMU:-qemu-system-riscv64}" -machine virt -bios "$UCORE_BIOS" -smp 1 -nographic -kernel build/tests/sleep.elf -icount shift=5,sleep=off -d int -D build/privilege-trace.log
 grep -E 'desc=(user_ecall|supervisor_ecall|s_timer)' build/privilege-trace.log
 ```
 
@@ -98,4 +98,4 @@ grep -E 'desc=(user_ecall|supervisor_ecall|s_timer)' build/privilege-trace.log
 | `supervisor_ecall`，`async:0`，原因编号 `9` | S 态内核调用 OpenSBI，例如串口输出、设置定时器和关机。 |
 | `s_timer`，`async:1`，原因编号 `5` | 10 ms 时间片到期触发任务切换。 |
 
-串口应先显示 `Sv39 enabled` 和两个 ELF 的装载消息，随后分批输出 10000 个 `A` 和 10000 个 `B`。每批数量随执行速度变化，两个 App 成功退出后打印 `Shutdown.`。冒烟测试校验装载次数、抢占恢复和退出状态。 [启动冒烟测试](../../tests/boot.sh) · [QEMU 跟踪事件名称](https://github.com/qemu/qemu/blob/master/target/riscv/cpu.c)
+睡眠测试中，`B awake` 后任务 B 持续计算。若 `A awake` 出现在 `B done` 前，说明内核能抢占 B 并恢复 A。 [睡眠测试](../../tests/user_sleep.sh) · [QEMU 跟踪事件名称](https://github.com/qemu/qemu/blob/master/target/riscv/cpu.c)

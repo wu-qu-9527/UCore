@@ -9,7 +9,7 @@ timeout 15 "${QEMU:-qemu-system-riscv64}" -machine virt -bios "$UCORE_BIOS" -smp
 tr -d '\r' < "$log" | tail -3 | sort > build/tests/malloc.actual
 diff -u - build/tests/malloc.actual <<'EXPECTED'
 Shutdown.
-U-mode print_a exited with status 0
-U-mode print_b exited with status 0
+U-mode test_a exited with status 0
+U-mode test_b exited with status 0
 EXPECTED
 echo "User malloc passed: alignment, split, merge, failure and heap release."

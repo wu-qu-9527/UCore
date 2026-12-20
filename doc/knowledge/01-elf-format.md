@@ -1,6 +1,6 @@
 # ELF 格式解析：从文件字节到用户内存
 
-本文以 `build/usr/print_a.elf` 为例，说明 ELF64 的文件头、程序头、节和段，并给出一个安全解析器的完整实现逻辑。读完本文，应能实现与 [`user_app_parse()`](../../src/user_apps.c) 等价的代码：从内存中的 ELF 文件提取入口和 `PT_LOAD` 段，检查所有文件范围，再把结果交给装载器建立用户地址空间。
+本文以 `build/tests/process_parent.elf` 为例，说明 ELF64 的文件头、程序头、节和段，并给出一个安全解析器的完整实现逻辑。读完本文，应能实现与 [`user_app_parse()`](../../src/user_apps.c) 等价的代码：从内存中的 ELF 文件提取入口和 `PT_LOAD` 段，检查所有文件范围，再把结果交给装载器建立用户地址空间。
 
 本文把两类规则分开说明：
 
@@ -57,22 +57,22 @@ ELF 字节缓冲区
 
 ```bash
 . ./env.sh
-./build.sh
-riscv64-unknown-elf-readelf -h  build/usr/print_a.elf
-riscv64-unknown-elf-readelf -lW build/usr/print_a.elf
-riscv64-unknown-elf-readelf -SW build/usr/print_a.elf
-riscv64-unknown-elf-readelf -sW build/usr/print_a.elf
+./tests/user_apps.sh
+riscv64-unknown-elf-readelf -h  build/tests/process_parent.elf
+riscv64-unknown-elf-readelf -lW build/tests/process_parent.elf
+riscv64-unknown-elf-readelf -SW build/tests/process_parent.elf
+riscv64-unknown-elf-readelf -sW build/tests/process_parent.elf
 ```
 
 Windows PowerShell 对应命令为：
 
 ```powershell
 . .\env.ps1
-.\build.ps1
-riscv64-unknown-elf-readelf.exe -h  .\build\usr\print_a.elf
-riscv64-unknown-elf-readelf.exe -lW .\build\usr\print_a.elf
-riscv64-unknown-elf-readelf.exe -SW .\build\usr\print_a.elf
-riscv64-unknown-elf-readelf.exe -sW .\build\usr\print_a.elf
+scons build/tests/process_parent.elf
+riscv64-unknown-elf-readelf.exe -h  .\build\tests\process_parent.elf
+riscv64-unknown-elf-readelf.exe -lW .\build\tests\process_parent.elf
+riscv64-unknown-elf-readelf.exe -SW .\build\tests\process_parent.elf
+riscv64-unknown-elf-readelf.exe -sW .\build\tests\process_parent.elf
 ```
 
 | 工具选项 | 查看内容 |
@@ -105,8 +105,8 @@ ELF64 文件头固定为 64 字节，前 16 字节是 `e_ident`。
 小端序把整数的最低有效字节放在较小的文件偏移。例如：
 
 ```text
-文件字节：4C 01 01 00 00 00 00 00
-uint64_t：0x000000000001014C = 0x1014C
+文件字节：68 03 01 00 00 00 00 00
+uint64_t：0x0000000000010368 = 0x10368
 ```
 
 ELF32 使用不同的字段宽度和结构大小，不能把本文的 ELF64 偏移直接套到 ELF32 上。UCore 当前只接受 ELF64、小端文件。
@@ -464,7 +464,7 @@ for offset in [0, segment.memsz)，步长 PAGE_SIZE:
 - 每页复制的字节数不能超过 `p_filesz` 的剩余量，也不能超过页大小。
 - 物理页先清零，所以文件未覆盖的部分自然成为 BSS 和页尾零填充。
 
-三个大小不能混淆。例如 `p_filesz = 4`、`p_memsz = 5`、页大小为 4096 时：
+三个大小不能混淆。例如 `p_filesz = 4`、`p_memsz = 16`、页大小为 4096 时：
 
 ```text
 4 字节来自文件 + 1 字节 BSS 补零 + 4091 字节页尾补零 = 一页 4096 字节
@@ -472,29 +472,22 @@ for offset in [0, segment.memsz)，步长 PAGE_SIZE:
 
 代码复制完成后，UCore 执行 `fence.i` 同步指令读取，再把 `e_entry` 写入首次进入用户态所需的 `sepc`。这些步骤属于地址空间和任务管理，不再是 ELF 格式解析本身。
 
-## 7. 用 `print_a.elf` 完整走一遍
+## 7. 用 `process_parent.elf` 完整走一遍
 
 ### 7.1 文件头字节
 
-[`print_a.c`](../../usr/print_a.c) 中有两个可写全局变量：
-
-```c
-static volatile unsigned int remaining = 10000;
-static volatile unsigned char marker;
-```
-
-它们合计占 5 字节，但可写段只有 4 字节需要从文件读取。先用下面的命令查看 ELF 头：
+[`process_parent.c`](../../tests/process_parent.c) 定义了初值为 7 的全局变量 `data`。链接时还会引入 [分配器](../../usr/malloc.c) 中的静态指针 `first`。先用下面的命令查看 ELF 头：
 
 ```bash
-od -Ax -tx1 -N 64 build/usr/print_a.elf
+od -Ax -tx1 -N 64 build/tests/process_parent.elf
 ```
 
 本次构建得到：
 
 ```text
 000000 7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00
-000010 02 00 f3 00 01 00 00 00 4c 01 01 00 00 00 00 00
-000020 40 00 00 00 00 00 00 00 20 54 00 00 00 00 00 00
+000010 02 00 f3 00 01 00 00 00 68 03 01 00 00 00 00 00
+000020 40 00 00 00 00 00 00 00 68 91 00 00 00 00 00 00
 000030 01 00 00 00 40 00 38 00 04 00 40 00 12 00 11 00
 ```
 
@@ -504,9 +497,9 @@ od -Ax -tx1 -N 64 build/usr/print_a.elf
 | --- | ---: | --- |
 | `e_type` | 2 | `ET_EXEC` |
 | `e_machine` | `0xF3` | RISC-V |
-| `e_entry` | `0x1014C` | 程序入口 |
+| `e_entry` | `0x10368` | 程序入口 |
 | `e_phoff` | `0x40` | 程序头表紧跟 ELF 头 |
-| `e_shoff` | `0x5420` | 节头表偏移 |
+| `e_shoff` | `0x9168` | 节头表偏移 |
 | `e_flags` | `0x1` | RVC、软浮点 ABI |
 | `e_ehsize` | 64 | ELF64 文件头大小 |
 | `e_phentsize` | 56 | 程序头大小 |
@@ -527,9 +520,9 @@ od -Ax -tx1 -N 64 build/usr/print_a.elf
 
 | 索引 | 程序头位置 | 包含的节 | `p_offset` | `p_vaddr` | `p_filesz` | `p_memsz` | 权限 |
 | ---: | --- | --- | ---: | ---: | ---: | ---: | --- |
-| 1 | `0x78` | `.text` | `0x1000` | `0x10000` | `0x1E6` | `0x1E6` | R+X |
-| 2 | `0xB0` | `.rodata` | `0x2000` | `0x11000` | `0x2` | `0x2` | R |
-| 3 | `0xE8` | `.data`、`.bss` | `0x3000` | `0x12000` | `0x4` | `0x5` | R+W |
+| 1 | `0x78` | `.text` | `0x1000` | `0x10000` | `0x6B6` | `0x6B6` | R+X |
+| 2 | `0xB0` | `.rodata` | `0x2000` | `0x11000` | `0x39` | `0x39` | R |
+| 3 | `0xE8` | `.data`、`.bss` | `0x3000` | `0x12000` | `0x4` | `0x10` | R+W |
 
 程序头的位置描述“到哪里读元数据”，`p_offset` 描述“到哪里读段内容”，两者不能混用。
 
@@ -542,57 +535,50 @@ od -Ax -tx1 -N 64 build/usr/print_a.elf
 用下面的命令读取这 56 字节：
 
 ```bash
-od -Ax -tx1 -j 232 -N 56 build/usr/print_a.elf
+od -Ax -tx1 -j 232 -N 56 build/tests/process_parent.elf
 ```
 
 ```text
 0000e8 01 00 00 00 06 00 00 00 00 30 00 00 00 00 00 00
 0000f8 00 20 01 00 00 00 00 00 00 20 01 00 00 00 00 00
-000108 04 00 00 00 00 00 00 00 05 00 00 00 00 00 00 00
+000108 04 00 00 00 00 00 00 00 10 00 00 00 00 00 00 00
 000118 00 10 00 00 00 00 00 00
 ```
 
-解码得到 `p_type = 1`、`p_flags = 6`、`p_offset = 0x3000`、`p_vaddr = 0x12000`、`p_filesz = 4`、`p_memsz = 5`、`p_align = 0x1000`。
+解码得到 `p_type = 1`、`p_flags = 6`、`p_offset = 0x3000`、`p_vaddr = 0x12000`、`p_filesz = 4`、`p_memsz = 16`、`p_align = 0x1000`。
 
-### 7.3 可写段的 5 个字节
+### 7.3 可写段的 16 个字节
 
-文件偏移 `0x3000` 处是：
+| 用户虚拟地址 | 内容 | 来源 |
+| --- | --- | --- |
+| `0x12000–0x12003` | `data` 的初值 7 | 文件偏移 `0x3000` 处的小端字节 `07 00 00 00` |
+| `0x12004–0x12007` | 对齐填充 | 补零 |
+| `0x12008–0x1200f` | 指针 `first` 的初值 NULL | 补零 |
 
-```text
-文件偏移        0x3000  0x3001  0x3002  0x3003
-文件中的字节       10      27      00      00
-                   ↓       ↓       ↓       ↓     补零
-用户内存中的字节   10      27      00      00      00
-虚拟地址       0x12000 0x12001 0x12002 0x12003 0x12004
-               └──────── remaining ──────────┘  marker
-```
-
-按小端序读出 `10 27 00 00`，得到 `0x2710 = 10000`。`marker` 位于段内偏移 4，超出文件支持的 `[0, 4)`，但仍在内存区间 `[0, 5)` 内，因此它的初值由补零产生。
+装载器只复制前 4 字节，再将剩下的 12 字节清零。这样即使不解析节头，也能正确初始化 `.bss`。
 
 ### 7.4 从入口反查文件偏移
 
-[用户链接脚本](../../usr/app.ld) 用 `ENTRY(user_main)` 指定入口。本次 `e_entry = 0x1014C`，落在第一个可执行段：
+[用户链接脚本](../../usr/app.ld) 用 `ENTRY(user_main)` 指定入口。本次 `e_entry = 0x10368`，落在第一个可执行段：
 
 ```text
-段内偏移 = 0x1014C - 0x10000 = 0x14C
-文件偏移 = 0x1000 + 0x14C    = 0x114C
+段内偏移 = 0x10368 - 0x10000 = 0x368
+文件偏移 = 0x1000 + 0x368    = 0x1368
 ```
 
-因为 `0x14C < p_filesz = 0x1E6`，入口对应真实文件字节，能通过 UCore 的入口检查。用下面的命令核对：
+因为 `0x368 < p_filesz = 0x6B6`，入口对应真实文件字节，能通过 UCore 的入口检查。用下面的命令核对：
 
 ```bash
-od -Ax -tx1 -j 4428 -N 4 build/usr/print_a.elf
-riscv64-unknown-elf-objdump -d --disassemble=user_main build/usr/print_a.elf
+od -Ax -tx1 -j 4968 -N 4 build/tests/process_parent.elf
+riscv64-unknown-elf-objdump -d --disassemble=user_main build/tests/process_parent.elf
 ```
 
-文件中的 `17 27 00 00` 对应：
+文件中的 `71 71 09 65` 对应两条 16 位压缩指令。第一条为当前函数分配 176 字节栈空间。
 
 ```text
-1014c: 00002717    auipc a4,0x2
-10150: eb472703    lw    a4,-332(a4)  # 12000 <remaining>
+10368: 7171    addi sp,sp,-176
+1036a: 6509    lui  a0,0x2
 ```
-
-第一条指令把当前地址加上 `0x2000`，第二条再从计算出的地址减去 332，最终访问 `0x12000` 的 `remaining`。
 
 ## 8. 节头和符号表：用于检查，不参与当前装载
 
@@ -615,7 +601,7 @@ riscv64-unknown-elf-objdump -d --disassemble=user_main build/usr/print_a.elf
 
 `e_shstrndx` 指向 `.shstrtab`，各节的 `sh_name` 是这张字符串表内的偏移。通用节解析器还要检查字符串表的文件范围，并确保节名在表内遇到终止 NUL。
 
-`SHT_NOBITS` 是装载时最容易误解的节类型：它不占文件内容，`sh_offset` 不能当作零初始化数据的来源。例如本次 `.bss` 的 `sh_offset = 0x3004`、`sh_size = 1`，这表示内存中 `0x12004` 的一字节零，不表示应从文件的 `0x3004` 读取初值。
+`SHT_NOBITS` 是装载时最容易误解的节类型：它不占文件内容，`sh_offset` 不能当作零初始化数据的来源。例如本次 `.bss` 的 `sh_offset = 0x3004`、`sh_size = 8`，这表示内存中从 `0x12008` 开始的八字节零，不表示应从文件的 `0x3004` 读取初值。
 
 ### 8.2 用符号核对入口和变量
 
@@ -623,10 +609,9 @@ riscv64-unknown-elf-objdump -d --disassemble=user_main build/usr/print_a.elf
 
 | 符号 | 用户虚拟地址 | 大小 | 节与类型 | 含义 |
 | --- | ---: | ---: | --- | --- |
-| `user_main` | `0x1014C` | 154 | `.text` · `PROGBITS` | 用户程序入口函数 |
-| `symbol` | `0x11000` | 2 | `.rodata` · `PROGBITS` | 字符串 `"A"`，字节为 `41 00` |
-| `remaining` | `0x12000` | 4 | `.data` · `PROGBITS` | 初值 10000 |
-| `marker` | `0x12004` | 1 | `.bss` · `NOBITS` | 初值为零 |
+| `user_main` | `0x10368` | 846 | `.text` · `PROGBITS` | 用户程序入口函数 |
+| `data` | `0x12000` | 4 | `.data` · `PROGBITS` | 初值 7 |
+| `first` | `0x12008` | 8 | `.bss` · `NOBITS` | 初值为零 |
 
 `.symtab` 保存符号记录，`.strtab` 保存符号名，`.shstrtab` 保存节名，`.debug_*` 保存调试信息。当前装载器不需要解析这些节，因为程序头已经给出完整的运行时内存布局。若以后实现调试器、动态链接或符号化栈回溯，再增加节头和符号表解析。
 
@@ -649,7 +634,7 @@ riscv64-unknown-elf-objdump -d --disassemble=user_main build/usr/print_a.elf
 
 | 用例 | 预期 |
 | --- | --- |
-| 当前 `print_a`、`print_b` | 成功，得到 3 个段和正确入口、权限、文件范围 |
+| 进程测试的两个 ELF | 成功，得到 3 个段和正确入口、权限、文件范围 |
 | 文件短于 ELF 头，或段文件内容被截断 | 失败 |
 | `e_phoff = UINT64_MAX` | 失败且不能溢出或越界读取 |
 | 入口在可执行段的文件内容末尾、可写段或 BSS 中 | 失败 |

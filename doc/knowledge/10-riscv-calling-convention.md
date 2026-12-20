@@ -76,6 +76,7 @@ add_after_call:
 ```bash
 . ./env.sh
 ./build.sh
+./tests/user_apps.sh
 riscv64-unknown-elf-objdump -d --disassemble=task_switch build/kernel.elf
-riscv64-unknown-elf-objdump -d --disassemble=user_syscall build/usr/print_a.elf
+riscv64-unknown-elf-objdump -d --disassemble=user_syscall build/tests/process_parent.elf
 ```

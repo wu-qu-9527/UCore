@@ -16,16 +16,18 @@ enum {
 _Static_assert(sizeof(Elf64_Ehdr) == 64, "Invalid ELF64 header layout");
 _Static_assert(sizeof(Elf64_Phdr) == 56, "Invalid ELF64 program header layout");
 
-extern const unsigned char user_print_a_elf_start[], user_print_a_elf_end[];
-extern const unsigned char user_print_b_elf_start[], user_print_b_elf_end[];
+#ifdef USER_TEST
+extern const unsigned char user_test_a_elf_start[], user_test_a_elf_end[];
+extern const unsigned char user_test_b_elf_start[], user_test_b_elf_end[];
+#endif
 
 const struct user_app user_apps[] = {
-    {"print_a", user_print_a_elf_start, user_print_a_elf_end},
-    {"print_b", user_print_b_elf_start, user_print_b_elf_end},
+#ifdef USER_TEST
+    {"test_a", user_test_a_elf_start, user_test_a_elf_end},
+    {"test_b", user_test_b_elf_start, user_test_b_elf_end},
+#endif
+    {0}, /* 默认内核只有结束标记。 */
 };
-
-_Static_assert(sizeof(user_apps) / sizeof(user_apps[0]) == USER_TASK_COUNT,
-               "Each user app must have its own task slot");
 
 bool user_app_parse(const struct user_app *app, struct user_image *image)
 {

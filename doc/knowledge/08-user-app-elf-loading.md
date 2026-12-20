@@ -1,10 +1,10 @@
 # 独立用户态 ELF 的构建与装载
 
-UCore 将 `usr/` 下的 print_a 和 print_b 分别链接成 ELF。每个文件拥有自己的符号表和入口，因此两个程序都能定义 `user_main`。任务管理器在开始轮转调度之前，将每个 ELF 装载到相应任务的独立地址空间。首次运行时使用 ELF 头的入口。 [构建配置](../../SConstruct) · [App 链接脚本](../../usr/app.ld) · [装载代码](../../src/address_space.c)
+默认内核没有内嵌用户程序。进程测试将 `tests/process_parent.c` 和 `tests/process_child.c` 分别链接成 ELF。每个文件拥有自己的符号表和入口，因此两个程序都能定义 `user_main`。任务管理器在开始轮转调度之前，将每个 ELF 装载到相应任务的独立地址空间。首次运行时使用 ELF 头的入口。 [构建配置](../../SConstruct) · [App 链接脚本](../../usr/app.ld) · [装载代码](../../src/address_space.c)
 
 ```mermaid
 flowchart LR
-    A["usr/ 中的两个 App"] --> B["分别链接成 build/usr/*.elf"]
+    A["tests/ 中的进程测试程序"] --> B["分别链接成 build/tests/process_*.elf"]
     B --> C["将两份 ELF 嵌入 kernel.elf"]
     C --> D["校验 ELF 并装入 PT_LOAD"]
     D --> E["切换页表并恢复任务上下文"]
@@ -16,9 +16,9 @@ flowchart LR
 
 ## 各自链接，共用系统调用 ABI
 
-SCons 分别生成 `build/usr/print_a.elf` 和 `build/usr/print_b.elf`。每次链接只选择一个 App 的目标文件，再加入共用的系统调用封装和 `ecall` 汇编。链接脚本中的 `ENTRY(user_main)` 将本次链接所得的 `user_main` 地址写入 ELF 头的 `e_entry`。App 和内核通过共享头文件约定系统调用编号。 [App 链接脚本](../../usr/app.ld) · [系统调用汇编](../../usr/user_ecall.S) · [系统调用编号](../../src/syscall_ids.h)
+SCons 分别生成 `build/tests/process_parent.elf` 和 `build/tests/process_child.elf`。每次链接只选择一个 App 的目标文件，再加入共用的系统调用封装和 `ecall` 汇编。链接脚本中的 `ENTRY(user_main)` 将本次链接所得的 `user_main` 地址写入 ELF 头的 `e_entry`。App 和内核通过共享头文件约定系统调用编号。 [App 链接脚本](../../usr/app.ld) · [系统调用汇编](../../usr/user_ecall.S) · [系统调用编号](../../src/syscall_ids.h)
 
-内核构建时，`user_images.S` 用 `.incbin` 把两份完整 ELF 放进内核的只读数据，并为每份文件导出起止符号。内核用这些符号确定文件边界。SCons 将两个 ELF 声明为嵌入对象的依赖，App 重新链接后会重新嵌入并更新 `kernel.elf`。这样 QEMU 启动时只需加载一个内核镜像。 [构建依赖](../../SConstruct) · [镜像嵌入](../../src/user_images.S)
+进程测试内核构建时，`user_images.S` 用 `.incbin` 把两份完整 ELF 放进内核的只读数据，并为每份文件导出起止符号。内核用这些符号确定文件边界。SCons 将两个 ELF 声明为嵌入对象的依赖，App 重新链接后会重新嵌入并更新 `build/tests/process.elf`。这样 QEMU 启动时只需加载一个内核镜像。 [构建依赖](../../SConstruct) · [镜像嵌入](../../tests/user_images.S)
 
 ## 从 ELF 文件到用户映射
 
@@ -48,28 +48,28 @@ SCons 分别生成 `build/usr/print_a.elf` 和 `build/usr/print_b.elf`。每次�
 
 `task_switch(current, next)` 保存当前的 `ra`、`sp` 和 `s0`–`s11`，恢复目标上下文，再用 `ret` 继续执行。任务入口调用 `user_run(entry, stack_top)`，汇编将 ELF 的 `e_entry` 写入 `sepc`，切到用户栈并执行 `sret`。用户程序的寄存器由 trap 路径保存和恢复。 [任务切换汇编](../../src/arch/riscv/task_switch.S) · [特权级切换](07-riscv-privilege-switch.md)
 
-两个 App 各打印 10000 次。每次分派时，管理器用 SBI 设置 10 ms 时间片。时间片到期时，trap 入口将用户寄存器和 `sepc` 保存在该任务的内核栈上。任务被重新标为就绪并切回管理器，管理器恢复内核的根页表。下次选中该任务时，管理器重新激活它的页表并恢复上下文，任务从被中断的位置继续执行。两个任务都报告退出状态后，内核调用 OpenSBI 关机。 [任务生命周期](../../src/task.c) · [系统调用分发](../../src/arch/riscv/trap.c)
+每次分派时，管理器用 SBI 设置 10 ms 时间片。时间片到期时，trap 入口将用户寄存器和 `sepc` 保存在该任务的内核栈上。任务被重新标为就绪并切回管理器，管理器恢复内核的根页表。下次选中该任务时，管理器重新激活它的页表并恢复上下文，任务从被中断的位置继续执行。全部任务退出后，内核调用 OpenSBI 关机。 [任务生命周期](../../src/task.c) · [系统调用分发](../../src/arch/riscv/trap.c)
 
 ## 验证
 
 装载成功后，每个程序输出一行日志。以下是一次构建的示例。
 
 ```text
-Loaded user ELF: print_a entry=0x1014c segments=3 pages=3
+Loaded user ELF: test_a entry=0x10368 segments=3 pages=3
 ```
 
-这里的 3 页只统计装载段。可写段的 `p_filesz` 为 4，`p_memsz` 为 5。前 4 字节是 `remaining` 的初值 10000，最后 1 字节是 `marker`，初值为零。两个任务检查初值后在相同的虚拟地址分别写入 A 和 B，抢占恢复后继续检查自己的值。
+这里的 3 页只统计装载段。父程序的可写段 `p_filesz` 为 4，`p_memsz` 为 16。前 4 字节是 `data` 的初值 7，余下 12 字节补零。
 
 独立的 `tests/user_faults.sh` 生成 `build/tests/faults.elf`。两个测试程序分别写只读页和读栈保护页，检查异常原因、出错地址和任务退出状态。
 
-在项目根目录构建并检查 ELF 头、程序头和入口符号。两个文件各自的 `Entry point address` 应与同一文件内 `user_main` 的地址一致。两个 App 在相同的虚拟栈地址写入不同的字节，运行期间反复读回校验。冒烟测试使用 QEMU 虚拟指令计时，核对每个 ELF 装载一次、两个字符各出现 10000 次，以及两个任务经过抢占并恢复后以状态 0 退出。
+在项目根目录构建并检查 ELF 头、程序头和入口符号。两个文件各自的 `Entry point address` 应与同一文件内 `user_main` 的地址一致。进程测试校验父子进程的全局变量、堆和栈隔离。
 
 ```bash
 . ./env.sh
 ./build.sh
 ./tests/user_apps.sh
-riscv64-unknown-elf-readelf -h -l -s -W build/usr/{print_a,print_b}.elf
-./tests/boot.sh
-./tests/boot.sh 256
+riscv64-unknown-elf-readelf -h -l -s -W build/tests/{process_parent,process_child}.elf
+./tests/user_process.sh
+./tests/user_sleep.sh
 ./tests/user_faults.sh
 ```

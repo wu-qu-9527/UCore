@@ -39,7 +39,7 @@ void user_main(void)
 
     pid = user_fork();
     if (pid == 0) {
-        user_exec("print_b");
+        user_exec("test_b");
         user_exit(13);
     }
     if (pid <= 0 || user_waitpid(pid, &status) != pid || status != pid) {

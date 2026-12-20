@@ -11,6 +11,7 @@ struct user_app {
     const unsigned char *end;
 };
 
+/* 内嵌程序表以 name == NULL 结束。 */
 extern const struct user_app user_apps[];
 
 enum {

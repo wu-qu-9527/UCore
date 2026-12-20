@@ -10,9 +10,9 @@ tr -d '\r' < "$log" | grep -E '^(User exception|U-mode|Shutdown\.)' | \
     sed -E 's/ sepc=0x[0-9a-f]+//' > build/tests/faults.actual
 diff -u - build/tests/faults.actual <<'EXPECTED'
 User exception scause=0xf stval=0x11000
-U-mode print_a exited with status -1
+U-mode test_a exited with status -1
 User exception scause=0xd stval=0x3fffe000
-U-mode print_b exited with status -1
+U-mode test_b exited with status -1
 Shutdown.
 EXPECTED
 echo "User faults passed: read-only store and stack guard load."

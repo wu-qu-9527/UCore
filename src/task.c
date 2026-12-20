@@ -206,7 +206,7 @@ static const struct user_app *find_app(uintptr_t name)
             return NULL;
         }
         if (buffer[i] == 0) {
-            for (size_t j = 0; j < USER_TASK_COUNT; ++j) {
+            for (size_t j = 0; user_apps[j].name != NULL; ++j) {
                 if (strlen(user_apps[j].name) == i && memcmp(buffer, user_apps[j].name, i) == 0) {
                     return &user_apps[j];
                 }
@@ -332,7 +332,7 @@ static uint64_t wake_sleepers(void)
 
 void task_manager_run(uintptr_t kernel_root)
 {
-    for (size_t i = 0; i < USER_TASK_COUNT; ++i) {
+    for (size_t i = 0; user_apps[i].name != NULL; ++i) {
         if (!task_create(&user_apps[i])) {
             kprintf("Failed to create task: %s\n", user_apps[i].name);
             goto cleanup;

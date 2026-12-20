@@ -49,16 +49,6 @@ app_support = [
     env.Object("build/usr/syscall.o", "usr/syscall.c"),
     env.Object("build/usr/user_ecall.o", "usr/user_ecall.S"),
 ]
-app_images = []
-for name in ("print_a", "print_b"):
-    app_object = env.Object(f"build/usr/{name}.o", f"usr/{name}.c")
-    app = app_env.Program(f"build/usr/{name}.elf", [*app_support, app_object])
-    app_env.Depends(app, app_linker_script)
-    app_images.extend(app)
-
-embedded_apps = env.Object("build/user_images.o", "src/user_images.S")
-env.Depends(embedded_apps, app_images)
-
 env.Append(CPPPATH=[libfdt_dir, musl_dir], LINKFLAGS=["-T", linker_script])
 libfdt_objects = [
     env.Object(f"build/libfdt/{name}.o", f"{libfdt_dir}/{name}.c")
@@ -81,16 +71,19 @@ objects = [
     env.Object("build/kmalloc.o", "src/kmalloc.c"),
     env.Object("build/address_space.o", "src/address_space.c"),
     env.Object("build/user_memory.o", "src/user_memory.c"),
-    env.Object("build/user_apps.o", "src/user_apps.c"),
     env.Object("build/task.o", "src/task.c"),
     env.Object("build/task_switch.o", f"{riscv_dir}/task_switch.S"),
     memory,
     env.Object("build/kprintf.o", "src/kprintf.c"),
     *libfdt_objects,
 ]
-kernel = env.Program("build/kernel.elf", [*objects, embedded_apps])
+user_apps = env.Object("build/user_apps.o", "src/user_apps.c")
+kernel = env.Program("build/kernel.elf", [*objects, user_apps])
 env.Depends(kernel, linker_script)
 Default(kernel, env.CompilationDatabase("build/compile_commands.json"))
+
+test_apps = env.Object("build/tests/user_apps.o", "src/user_apps.c", CPPDEFINES=["USER_TEST"])
+test_objects = [*objects, test_apps]
 
 # Build the fault probes only when the separate test kernel is requested.
 fault_apps = []
@@ -99,10 +92,10 @@ for name in ("write_rodata", "read_guard"):
     app = app_env.Program(f"build/tests/{name}.elf", probe)
     app_env.Depends(app, app_linker_script)
     fault_apps.extend(app)
-fault_images = env.Object("build/tests/user_images.o", "src/user_images.S",
+fault_images = env.Object("build/tests/user_images.o", "tests/user_images.S",
                           ASPPFLAGS=compile_flags + ["-DUSER_FAULT_TEST"])
 env.Depends(fault_images, fault_apps)
-fault_kernel = env.Program("build/tests/faults.elf", [*objects, fault_images])
+fault_kernel = env.Program("build/tests/faults.elf", [*test_objects, fault_images])
 env.Depends(fault_kernel, linker_script)
 
 # Run each user probe in both user address spaces.
@@ -110,10 +103,10 @@ for name in ("write", "brk", "malloc", "sleep"):
     probe = env.Object(f"build/tests/user_{name}.o", f"tests/user_{name}.c")
     app = app_env.Program(f"build/tests/user_{name}.elf", [*app_support, probe])
     app_env.Depends(app, app_linker_script)
-    images = env.Object(f"build/tests/{name}_images.o", "src/user_images.S",
+    images = env.Object(f"build/tests/{name}_images.o", "tests/user_images.S",
                         ASPPFLAGS=compile_flags + [f"-DUSER_{name.upper()}_TEST"])
     env.Depends(images, app)
-    test_kernel = env.Program(f"build/tests/{name}.elf", [*objects, images])
+    test_kernel = env.Program(f"build/tests/{name}.elf", [*test_objects, images])
     env.Depends(test_kernel, linker_script)
 
 # The process probe replaces its child with a distinct embedded ELF.
@@ -123,8 +116,8 @@ for name in ("process_parent", "process_child"):
     app = app_env.Program(f"build/tests/{name}.elf", [*app_support, probe])
     app_env.Depends(app, app_linker_script)
     process_apps.extend(app)
-process_images = env.Object("build/tests/process_images.o", "src/user_images.S",
+process_images = env.Object("build/tests/process_images.o", "tests/user_images.S",
                             ASPPFLAGS=compile_flags + ["-DUSER_PROCESS_TEST"])
 env.Depends(process_images, process_apps)
-process_kernel = env.Program("build/tests/process.elf", [*objects, process_images])
+process_kernel = env.Program("build/tests/process.elf", [*test_objects, process_images])
 env.Depends(process_kernel, linker_script)

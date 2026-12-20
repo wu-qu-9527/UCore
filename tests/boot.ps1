@@ -12,7 +12,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $project 'build/kernel.elf'))) {
 $info = [Diagnostics.ProcessStartInfo]::new()
 $info.FileName = (Get-Command -Name $Qemu -CommandType Application).Source
 $info.WorkingDirectory = $project
-$info.Arguments = "-machine virt -bios default -smp 1 -m $MemoryMiB -icount shift=8 -display none -serial stdio -monitor none -kernel build/kernel.elf"
+$info.Arguments = "-machine virt -bios default -smp 1 -m $MemoryMiB -display none -serial stdio -monitor none -kernel build/kernel.elf"
 $info.UseShellExecute = $false
 $info.CreateNoWindow = $true
 $info.RedirectStandardOutput = $true
@@ -65,39 +65,17 @@ try {
     $enabledLine = 'Sv39 enabled satp=0x{0:x}' -f $expectedSatp
     $enabledIndex = [Array]::IndexOf($guestLines, $enabledLine)
     if ($enabledIndex -lt 0) {
-        throw "Boot test failed: expected Sv39 to be active before entering U-mode.`n$guestOutput"
+        throw "Boot test failed: expected Sv39 to be active before device probing.`n$guestOutput"
     }
     if ($guestLines[$enabledIndex + 1] -cne 'VirtIO block device absent') {
         throw "Boot test failed: expected no modern VirtIO disk.`n$guestOutput"
     }
-    $appLines = $guestLines | Select-Object -Skip ($enabledIndex + 2) | Where-Object { $_ -ne '' }
-    $loadFields = ' entry=0x[0-9a-f]+ segments=3 pages=[1-9][0-9]*$'
-    if ($appLines.Count -lt 2 -or $appLines[0] -cnotmatch ('^Loaded user ELF: print_a' + $loadFields) -or
-        $appLines[1] -cnotmatch ('^Loaded user ELF: print_b' + $loadFields) -or
-        ($appLines | Select-Object -Skip 2 | Where-Object { $_ -clike '*Loaded user ELF:*' })) {
-        throw "Boot test failed: expected each user ELF to load once before scheduling.`n$guestOutput"
-    }
-    $appLines = $appLines | Select-Object -Skip 2
-    # App characters can share a line with the kernel's exit message.
-    $letters = ($appLines | ForEach-Object { [regex]::Match($_, '^[AB]+').Value }) -join ''
-    $messages = $appLines | ForEach-Object { $_ -creplace '^[AB]+', '' } | Where-Object { $_ -ne '' }
-    $expectedMessages = @(
-        'Shutdown.'
-        'U-mode print_a exited with status 0'
-        'U-mode print_b exited with status 0'
-    )
-    if (-not $appLines -or $appLines[-1] -cne 'Shutdown.' -or
-        (($messages | Sort-Object) -join "`n") -cne ($expectedMessages -join "`n")) {
-        throw "Boot test failed: expected both apps to exit successfully before shutdown.`n$guestOutput"
-    }
-    if ([regex]::Matches($letters, 'A').Count -ne 10000 -or [regex]::Matches($letters, 'B').Count -ne 10000) {
-        throw "Boot test failed: expected 10000 A characters and 10000 B characters.`n$guestOutput"
-    }
-    if ($letters -cnotmatch 'AB+A+B') {
-        throw "Boot test failed: expected both apps to resume after timer preemption.`n$guestOutput"
+    $remaining = @($guestLines | Select-Object -Skip ($enabledIndex + 2) | Where-Object { $_ -ne '' })
+    if ($remaining.Count -ne 1 -or $remaining[0] -cne 'Shutdown.') {
+        throw "Boot test failed: expected shutdown without user tasks.`n$guestOutput"
     }
 
-    Write-Output "Boot test passed: S-mode, $MemoryMiB MiB RAM, one load per ELF, and isolated user stacks across preemption."
+    Write-Output "Boot test passed: S-mode, $MemoryMiB MiB RAM, Sv39 and clean shutdown."
 } finally {
     $process.Dispose()
 }

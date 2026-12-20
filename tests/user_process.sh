@@ -9,7 +9,7 @@ timeout 15 "${QEMU:-qemu-system-riscv64}" -machine virt -bios "$UCORE_BIOS" -smp
 tr -d '\r' < "$log" | tail -3 > build/tests/process.actual
 diff -u - build/tests/process.actual <<'EXPECTED'
 wait ok
-U-mode print_a exited with status 0
+U-mode test_a exited with status 0
 Shutdown.
 EXPECTED
 grep -q '^fork ok' "$log"

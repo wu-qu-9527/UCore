@@ -123,8 +123,10 @@ static void test_image(const struct user_app *app)
 
 int main(void)
 {
-    for (size_t i = 0; i < USER_TASK_COUNT; ++i) {
-        test_image(&user_apps[i]);
+    size_t count = 0;
+    while (user_apps[count].name != NULL) {
+        test_image(&user_apps[count++]);
     }
+    assert(count == 2);
     return 0;
 }

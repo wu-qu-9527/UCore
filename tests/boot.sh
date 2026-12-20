@@ -38,9 +38,7 @@ if not kernel.is_file():
     fail(f"{kernel} is missing. Run ./build.sh first.")
 
 command = [
-    # Virtual instruction time keeps preemption observable on fast hosts.
     qemu, "-machine", "virt", "-bios", bios, "-smp", "1", "-m", str(memory_mib),
-    "-icount", "shift=8",
     "-display", "none", "-serial", "stdio", "-monitor", "none", "-kernel", str(kernel),
     *args.qemu_args,
 ]
@@ -84,7 +82,7 @@ if not 0x80200000 <= root_address < memory_end or root_address % 4096:
 satp = (8 << 60) | (root_address >> 12)
 enabled = f"Sv39 enabled satp=0x{satp:x}"
 if enabled not in lines:
-    fail("expected Sv39 to be active before entering U-mode.", result)
+    fail("expected Sv39 to be active before device probing.", result)
 probe_index = lines.index(enabled) + 1
 probes = [line for line in lines if line.startswith("VirtIO block device ")]
 if len(probes) != 1 or lines[probe_index] != probes[0]:
@@ -99,26 +97,8 @@ else:
     if not 0x40000000 <= int(disk[2], 16) < 0x40200000:
         fail("VirtIO block device is outside the shared MMIO window.", result)
 print(probes[0])
-load_start = probe_index + 1
-apps = ("print_a", "print_b")
-for index, name in enumerate(apps, start=load_start):
-    pattern = rf"Loaded user ELF: {name} entry=0x[0-9a-f]+ segments=3 pages=[1-9][0-9]*"
-    if index >= len(lines) or not re.fullmatch(pattern, lines[index]):
-        fail(f"expected ELF entry and segment details for {name} before scheduling.", result)
-app_lines = lines[load_start + len(apps):]
-if any("Loaded user ELF:" in line for line in app_lines):
-    fail("expected each user ELF to load only once.", result)
-# App characters can share a line with the kernel's exit message.
-entries = [re.fullmatch(r"([AB]*)(.*)", line).groups() for line in app_lines]
-letters = "".join(prefix for prefix, _ in entries)
-messages = [message for _, message in entries if message]
-expected_messages = ["Shutdown.", "U-mode print_a exited with status 0", "U-mode print_b exited with status 0"]
-if not app_lines or app_lines[-1] != "Shutdown." or sorted(messages) != expected_messages:
-    fail("expected both apps to exit successfully before shutdown.", result)
-if letters.count("A") != 10000 or letters.count("B") != 10000:
-    fail("expected 10000 A characters and 10000 B characters.", result)
-if not re.search(r"AB+A+B", letters):
-    fail("expected both apps to resume after timer preemption.", result)
+if lines[probe_index + 1:] != ["Shutdown."]:
+    fail("expected shutdown without user tasks.", result)
 
-print(f"Boot test passed: S-mode, {memory_mib} MiB RAM, one load per ELF, and isolated user stacks across preemption.")
+print(f"Boot test passed: S-mode, {memory_mib} MiB RAM, Sv39 and clean shutdown.")
 PY
