@@ -25,6 +25,8 @@ qemu, bios = sys.argv[1:3]
 parser = argparse.ArgumentParser(prog="tests/boot.sh")
 parser.add_argument("memory_mib", nargs="?", type=int, default=128)
 parser.add_argument("--expected-virtio-windows", type=int)
+parser.add_argument("--expected-sectors", type=int)
+parser.add_argument("--expected-read-only", type=int, choices=(0, 1))
 parser.add_argument("--expected-block-pa", type=lambda value: int(value, 0))
 parser.add_argument("--qemu-args", nargs=argparse.REMAINDER, default=[],
                     help="append the remaining arguments to QEMU for device tests")
@@ -97,7 +99,19 @@ else:
     if not 0x40000000 <= int(disk[2], 16) < 0x40200000:
         fail("VirtIO block device is outside the shared MMIO window.", result)
 print(probes[0])
-if lines[probe_index + 1:] != ["Shutdown."]:
+shutdown_index = probe_index + 1
+if args.expected_block_pa is not None:
+    line = lines[shutdown_index] if shutdown_index < len(lines) else ""
+    info = re.fullmatch(r"VirtIO block sectors=([1-9][0-9]*) read_only=([01]) flush_offered=([01])", line)
+    if info is None:
+        fail("expected successful VirtIO block negotiation.", result)
+    if args.expected_sectors is not None and int(info[1]) != args.expected_sectors:
+        fail("unexpected VirtIO disk capacity.", result)
+    if args.expected_read_only is not None and int(info[2]) != args.expected_read_only:
+        fail("unexpected VirtIO read-only flag.", result)
+    print(line)
+    shutdown_index += 1
+if lines[shutdown_index:] != ["Shutdown."]:
     fail("expected shutdown without user tasks.", result)
 
 print(f"Boot test passed: S-mode, {memory_mib} MiB RAM, Sv39 and clean shutdown.")

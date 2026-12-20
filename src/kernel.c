@@ -84,13 +84,22 @@ static uintptr_t init_paging(const struct fdt_info *info, struct memory_map *mmi
 static void init_devices(const struct fdt_info *info, const struct memory_map *mmio)
 {
     size_t disk = virtio_mmio_find_block(mmio);
-    if (disk < mmio->count) {
-        kprintf("VirtIO block device pa=0x%lx va=0x%lx\n",
-                (unsigned long)info->virtio_mmio.ranges[disk].start,
-                (unsigned long)mmio->ranges[disk].start);
-    } else {
+    if (disk == mmio->count) {
         kprintf("VirtIO block device absent\n");
+        return;
     }
+
+    struct memory_range window = mmio->ranges[disk];
+    kprintf("VirtIO block device pa=0x%lx va=0x%lx\n",
+            (unsigned long)info->virtio_mmio.ranges[disk].start, (unsigned long)window.start);
+    struct virtio_block_info block;
+    if (!virtio_mmio_negotiate_block(window, &block)) {
+        kprintf("VirtIO block initialization failed\n");
+        return;
+    }
+    kprintf("VirtIO block sectors=%lu read_only=%u flush_offered=%u\n",
+            (unsigned long)block.sectors, (unsigned int)block.read_only,
+            (unsigned int)block.flush_offered);
 }
 
 void kernel_main(unsigned long hart_id, const void *dtb)
