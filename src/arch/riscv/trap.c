@@ -84,6 +84,12 @@ bool trap_handle(struct trap_frame *frame)
         /* ecall is a 32-bit instruction. Resume at the following instruction. */
         frame->sepc += 4;
         switch (frame->a7) {
+#ifdef TEST_ABI
+        case 0x7fff:
+            frame->a0 = frame->a0 == 0x123456789abcdef0UL &&
+                        frame->a1 == 0x8000000000000001UL && frame->a2 == 0xfedcba9876543210UL;
+            return false;
+#endif
         case USER_SYS_CONSOLE_PUTCHAR:
             sbi_console_write_byte((unsigned char)frame->a0);
             frame->a0 = 0;

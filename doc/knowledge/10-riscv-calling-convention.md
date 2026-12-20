@@ -59,7 +59,7 @@ add_after_call:
 
 ## 从 `call` 到 `ecall`
 
-在 `usr/user_ecall.S` 中，`user_syscall(number, arg0, arg1)` 先按 C 调用约定收到 `a0 = number`、`a1 = arg0` 和 `a2 = arg1`。汇编再用 `mv a7, a0`、`mv a0, a1` 和 `mv a1, a2` 把值摆到 UCore 系统调用要求的位置，然后执行 `ecall`。 [用户系统调用入口](../../usr/user_ecall.S) · [UCore 系统调用编号](../../src/syscall_ids.h)
+在 `usr/user_ecall.S` 中，`user_syscall(number, arg0, arg1, arg2)` 先按 C 调用约定收到 `a0 = number`、`a1 = arg0`、`a2 = arg1` 和 `a3 = arg2`。汇编再用 `mv a7, a0`、`mv a0, a1`、`mv a1, a2` 和 `mv a2, a3` 把值摆到 UCore 系统调用要求的位置，然后执行 `ecall`。 [用户系统调用入口](../../usr/user_ecall.S) · [UCore 系统调用编号](../../src/syscall_ids.h)
 
 | 调用边界 | 参数如何传入 | 执行完怎样继续 |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ add_after_call:
 
 ## 在反汇编中核对
 
-在 Linux 上从仓库根目录运行以下命令。`task_switch` 中可以找到以 `a0` 为基址的一组 `sd`、以 `a1` 为基址的一组 `ld`，以及末尾的 `ret`。用户 ELF 里的 `user_syscall` 则展示了把 C 参数搬到系统调用寄存器的两条 `mv`。
+在 Linux 上从仓库根目录运行以下命令。`task_switch` 中可以找到以 `a0` 为基址的一组 `sd`、以 `a1` 为基址的一组 `ld`，以及末尾的 `ret`。用户 ELF 里的 `user_syscall` 则展示了把 C 参数搬到系统调用寄存器的寄存器搬移指令。
 
 ```bash
 . ./env.sh

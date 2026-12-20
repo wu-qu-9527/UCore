@@ -37,7 +37,7 @@ OpenSBI 将 `mstatus.MPP` 设为 S 态，将 `mepc` 设为内核入口 `_start` 
 
 ## 用户 `ecall` 进入 S 态，换栈并保存现场
 
-这两个 App 调用 `user_putchar()` 和 `user_exit()`。这些函数将各自的调用编号和参数交给汇编入口 `user_syscall()`。入口把编号放进 `a7`，把两个参数依次放进 `a0` 和 `a1`（未用参数传 0），然后执行 `ecall`。 [用户接口实现](../../usr/syscall.c) · [共享调用编号](../../src/syscall_ids.h) · [RISC-V `ecall` 入口](../../usr/user_ecall.S)
+这两个 App 调用 `user_putchar()` 和 `user_exit()`。这些函数将各自的调用编号和参数交给汇编入口 `user_syscall()`。入口把编号放进 `a7`，把三个参数依次放进 `a0`、`a1` 和 `a2`（未用参数传 0），然后执行 `ecall`。 [用户接口实现](../../usr/syscall.c) · [共享调用编号](../../src/syscall_ids.h) · [RISC-V `ecall` 入口](../../usr/user_ecall.S)
 
 OpenSBI 配置的 `medeleg` 将 U 态 `ecall` 委托给 S 态。硬件把原因 `8` 写入 `scause`，把 `ecall` 自身的地址保存到 `sepc`，将来源特权级记入 `SPP`，把 `SIE` 保存到 `SPIE` 再清除 `SIE`。同步异常从向量表的第 0 项跳到 `supervisor_trap`，此时 `sp` 仍保存着用户栈指针。 [OpenSBI 异常委托](https://github.com/riscv-software-src/opensbi/blob/v1.8.1/lib/sbi/sbi_hart.c#L195-L230) · [RISC-V S 态 trap 规范](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html)
 

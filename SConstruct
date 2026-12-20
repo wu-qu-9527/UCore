@@ -65,7 +65,6 @@ objects = [
     env.Object("build/sv39.o", f"{riscv_dir}/sv39.c"),
     env.Object("build/sv39_mmu.o", f"{riscv_dir}/sv39_mmu.c"),
     env.Object("build/timer.o", f"{riscv_dir}/timer.c"),
-    env.Object("build/trap.o", f"{riscv_dir}/trap.c"),
     env.Object("build/trap_entry.o", f"{riscv_dir}/trap.S"),
     env.Object("build/boot_memory.o", "src/boot_memory.c"),
     env.Object("build/page_pool.o", "src/page_pool.c"),
@@ -78,7 +77,9 @@ objects = [
     env.Object("build/kprintf.o", "src/kprintf.c"),
     *libfdt_objects,
 ]
-common_objects = objects
+trap = env.Object("build/trap.o", f"{riscv_dir}/trap.c")
+abi_trap = env.Object("build/tests/abi_trap.o", f"{riscv_dir}/trap.c", CPPDEFINES=["TEST_ABI"])
+common_objects = [*objects, trap]
 objects = [*common_objects, env.Object("build/kernel.o", "src/kernel.c")]
 user_apps = env.Object("build/user_apps.o", "src/user_apps.c")
 kernel = env.Program("build/kernel.elf", [*objects, user_apps])
@@ -109,7 +110,8 @@ for name in ("write", "brk", "malloc", "sleep"):
     images = env.Object(f"build/tests/{name}_images.o", "tests/user_images.S",
                         ASPPFLAGS=compile_flags + [f"-DUSER_{name.upper()}_TEST"])
     env.Depends(images, app)
-    test_kernel = env.Program(f"build/tests/{name}.elf", [*test_objects, images])
+    sources = [abi_trap if name == "write" and obj is trap else obj for obj in test_objects]
+    test_kernel = env.Program(f"build/tests/{name}.elf", [*sources, images])
     env.Depends(test_kernel, linker_script)
 
 # The process probe replaces its child with a distinct embedded ELF.
