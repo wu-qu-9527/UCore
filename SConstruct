@@ -170,8 +170,8 @@ single_app("stdin_probe", "tests/stdin_probe.c")
 single_app("line_probe", "tests/line_probe.c")
 
 
-def disk_app(name):
-    obj = env.Object(f"build/usr/{name}.o", f"usr/{name}.c")
+def disk_app(name, source=None):
+    obj = env.Object(f"build/usr/{name}.o", source or f"usr/{name}.c")
     app = app_env.Program(f"build/usr/{name}.elf", [*app_support, line, obj])
     app_env.Depends(app, app_linker_script)
     strip = compiler.replace("gcc", "objcopy")
@@ -179,3 +179,5 @@ def disk_app(name):
 
 
 disk_app("hello")
+single_app("disk_exec", "tests/disk_exec.c")
+disk_app("check", "tests/check_exec.c")

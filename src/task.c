@@ -7,6 +7,7 @@
 #include "arch/riscv/trap.h"
 #include "arch/riscv/trap_frame.h"
 #include "fd.h"
+#include "file_io.h"
 #include "console.h"
 #include "kmalloc.h"
 #include "kprintf.h"
@@ -40,7 +41,7 @@ struct task {
     struct trap_frame fork_frame;
     size_t index;
     unsigned long pid;
-    const char *name;
+    char name[NAME_SIZE];
     unsigned char *kernel_stack;
     uint64_t wakeup;
     struct task_context context;
@@ -171,13 +172,13 @@ static struct task *allocate_task(const char *name)
     *task = (struct task){
         .index = index,
         .kernel_stack = kmalloc(TASK_KERNEL_STACK_SIZE),
-        .name = name,
         .state = TASK_READY,
     };
     if (task->kernel_stack == NULL) {
         kfree(task);
         return NULL;
     }
+    memcpy(task->name, name, strlen(name) + 1);
     task->context.ra = (uintptr_t)task_start;
     task->context.sp = (uintptr_t)(task->kernel_stack + TASK_KERNEL_STACK_SIZE);
     return task;
@@ -236,26 +237,26 @@ long task_fork(const struct trap_frame *frame)
     return (long)child->pid;
 }
 
-static const struct user_app *find_app(uintptr_t name)
+static bool parse_executable(const char *name, struct user_image *image)
 {
-    char buffer[NAME_SIZE];
-    if (!copy_user_name(&running_task->space, buffer, name)) {
-        return NULL;
+    if (!embedded_exec) {
+        return disk_image_parse(name, image);
     }
     for (size_t i = 0; user_apps[i].name; ++i) {
-        if (!memcmp(buffer, user_apps[i].name, strlen(user_apps[i].name) + 1)) {
-            return &user_apps[i];
+        if (!memcmp(name, user_apps[i].name, strlen(user_apps[i].name) + 1)) {
+            return user_app_parse(&user_apps[i], image);
         }
     }
-    return NULL;
+    return false;
 }
 
 long task_exec(struct trap_frame *frame, uintptr_t name)
 {
-    const struct user_app *app = find_app(name);
+    char filename[NAME_SIZE];
     struct user_image image;
     struct address_space replacement = {0};
-    if (app == NULL || !user_app_parse(app, &image) ||
+    if (!copy_user_name(&running_task->space, filename, name) ||
+        !parse_executable(filename, &image) ||
         !address_space_init(&replacement, sv39_free_slot(), &image)) {
         return -1;
     }
@@ -277,7 +278,7 @@ long task_exec(struct trap_frame *frame, uintptr_t name)
     riscv_fence_i();
     address_space_destroy(&task->space);
     task->space = replacement;
-    task->name = app->name;
+    memcpy(task->name, filename, strlen(filename) + 1);
     task->entry = image.entry;
     *frame = (struct trap_frame){
         .sepc = image.entry,

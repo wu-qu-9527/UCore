@@ -13,6 +13,7 @@ struct user_app {
 
 /* 内嵌程序表以 name == NULL 结束。 */
 extern const struct user_app user_apps[];
+extern const bool embedded_exec;
 
 enum {
     USER_MAX_SEGMENTS = 8,

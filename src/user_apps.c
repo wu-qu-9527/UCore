@@ -27,6 +27,13 @@ extern const unsigned char user_test_b_elf_start[], user_test_b_elf_end[];
 extern const unsigned char initial_start[], initial_end[];
 #endif
 
+/* 只有原有的双程序测试内核允许按名称执行内嵌映像。 */
+#ifdef USER_TEST
+const bool embedded_exec = true;
+#else
+const bool embedded_exec = false;
+#endif
+
 const struct user_app user_apps[] = {
 #ifdef INITIAL_APP
     {STRINGIFY(INITIAL_APP), initial_start, initial_end},
