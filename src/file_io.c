@@ -8,19 +8,8 @@
 #include "user_memory.h"
 #include <limits.h>
 
-long sys_write(long fd, uintptr_t address, size_t size)
+static long write_console(uintptr_t address, size_t size)
 {
-    struct open_file *file = fd_get(task_files(), fd);
-    if (!file || !(file->mode & FD_WRITE) || file->kind != CONSOLE) {
-        return -1;
-    }
-    if (size == 0) {
-        return 0;
-    }
-    if (size > LONG_MAX || size - 1 > UINTPTR_MAX - address) {
-        return -1;
-    }
-
     const struct address_space *space = task_current_space();
     unsigned char buffer[128];
     size_t written = 0;
@@ -91,25 +80,58 @@ static size_t file_chunk(uintptr_t address, size_t offset, size_t left)
     return bytes < left ? bytes : left;
 }
 
-long sys_read(long fd, uintptr_t address, size_t size)
+static long transfer_file(struct open_file *file, uintptr_t address, size_t size, bool write)
 {
-    struct open_file *file = fd_get(task_files(), fd);
-    if (!file || !(file->mode & FD_READ) || file->kind != REGULAR ||
-        size > LONG_MAX || (size && size - 1 > UINTPTR_MAX - address)) {
-        return -1;
-    }
     size_t done = 0;
     while (done < size) {
         size_t bytes = file_chunk(address + done, file->offset, size - done);
-        long n = ucfs_read(root_fs(), file->name, file->offset, file_buffer, bytes);
-        if (n == 0) {
-            break;
+        long n;
+        if (write) {
+            if (!copy_from_user(task_current_space(), file_buffer, address + done, bytes)) {
+                return done ? (long)done : -1;
+            }
+            n = ucfs_write(root_fs(), file->name, file->offset, file_buffer, bytes);
+        } else {
+            n = ucfs_read(root_fs(), file->name, file->offset, file_buffer, bytes);
+            if (n > 0 && !copy_to_user(task_current_space(), address + done, file_buffer, n)) {
+                return done ? (long)done : -1;
+            }
         }
-        if (n < 0 || !copy_to_user(task_current_space(), address + done, file_buffer, n)) {
+        if (n < 0) {
             return done ? (long)done : -1;
         }
         file->offset += n;
         done += n;
+        if ((size_t)n < bytes) {
+            break;
+        }
     }
     return (long)done;
+}
+
+static bool valid_io(struct open_file *file, unsigned int mode, uintptr_t address, size_t size)
+{
+    return file && (file->mode & mode) && size <= LONG_MAX &&
+           (!size || size - 1 <= UINTPTR_MAX - address);
+}
+
+long sys_read(long fd, uintptr_t address, size_t size)
+{
+    struct open_file *file = fd_get(task_files(), fd);
+    if (!valid_io(file, FD_READ, address, size) || file->kind != REGULAR) {
+        return -1;
+    }
+    return transfer_file(file, address, size, false);
+}
+
+long sys_write(long fd, uintptr_t address, size_t size)
+{
+    struct open_file *file = fd_get(task_files(), fd);
+    if (!valid_io(file, FD_WRITE, address, size)) {
+        return -1;
+    }
+    if (file->kind == CONSOLE) {
+        return write_console(address, size);
+    }
+    return transfer_file(file, address, size, true);
 }

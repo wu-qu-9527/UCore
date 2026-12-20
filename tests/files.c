@@ -40,5 +40,32 @@ void user_main(void)
         user_read(sample, data, 1) != 1 || data[0] != 1) {
         user_exit(7);
     }
+    if (user_write_fd(sample, data, 1) != -1 || user_write_fd(fd, NULL, 1) != -1) {
+        user_exit(8);
+    }
+    for (size_t i = 0; i < 4100; ++i) {
+        data[i] = (unsigned char)i;
+    }
+    if (user_write_fd(fd, data, 4100) != 4100 ||
+        user_write_fd(fd, data + sizeof(data) - 1, 2) != 1 || user_close(fd)) {
+        user_exit(9);
+    }
+    fd = user_open("file", FD_READ);
+    long independent = user_open("file", FD_READ);
+    long pid = user_fork();
+    if (pid == 0) {
+        user_exit(user_read(fd, data, 4097) == 4097 && !user_close(fd) ? 0 : 10);
+    }
+    long status = -1;
+    if (pid < 0 || user_waitpid(pid, &status) != pid || status ||
+        user_read(fd, data, 8) != 4 || data[0] != 1 || data[2] != 3 ||
+        user_read(independent, data, sizeof(data)) != 4101) {
+        user_exit(11);
+    }
+    for (size_t i = 0; i < 4100; ++i) {
+        if (data[i] != (unsigned char)i) {
+            user_exit(12);
+        }
+    }
     user_exit(0);
 }
