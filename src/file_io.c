@@ -1,3 +1,4 @@
+#include "console.h"
 #include "memory.h"
 #include "ucfs.h"
 #include "file_io.h"
@@ -118,8 +119,21 @@ static bool valid_io(struct open_file *file, unsigned int mode, uintptr_t addres
 long sys_read(long fd, uintptr_t address, size_t size)
 {
     struct open_file *file = fd_get(task_files(), fd);
-    if (!valid_io(file, FD_READ, address, size) || file->kind != REGULAR) {
+    if (!valid_io(file, FD_READ, address, size)) {
         return -1;
+    }
+    if (file->kind == CONSOLE && size) {
+        const unsigned char *data;
+        long n = console_peek(&data);
+        if (n <= 0) {
+            return n;
+        }
+        size_t bytes = (size_t)n < size ? (size_t)n : size;
+        if (!copy_to_user(task_current_space(), address, data, bytes)) {
+            return -1;
+        }
+        console_consume(bytes);
+        return (long)bytes;
     }
     return transfer_file(file, address, size, false);
 }

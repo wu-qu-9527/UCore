@@ -71,6 +71,7 @@ objects = [
     env.Object("build/kmalloc.o", "src/kmalloc.c"),
     env.Object("build/address_space.o", "src/address_space.c"),
     env.Object("build/user_memory.o", "src/user_memory.c"),
+    env.Object("build/console.o", "src/console.c"),
     env.Object("build/fd.o", "src/fd.c"),
     env.Object("build/file_io.o", "src/file_io.c"),
     env.Object("build/task.o", "src/task.c"),
@@ -163,3 +164,4 @@ input_main = env.Object("build/tests/input_main.o", "src/kernel.c", CPPDEFINES=[
 input_probe = env.Object("build/tests/input_probe.o", "tests/input_probe.c")
 input_kernel = env.Program("build/tests/input.elf", [*common_objects, user_apps, input_main, input_probe])
 env.Depends(input_kernel, linker_script)
+single_app("stdin_probe", "tests/stdin_probe.c")
