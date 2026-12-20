@@ -1,12 +1,13 @@
-#include "../src/virtio_mmio.h"
+#include "../src/block.h"
 #include "../src/memory.h"
 
+static struct block_device disk;
 static unsigned char data[512];
 
 static bool check_marker(uint64_t sector, const char *name, unsigned char fill)
 {
     size_t length = strlen(name);
-    if (!virtio_read_sector(sector, data) || memcmp(data, name, length)) {
+    if (!disk.read_sector(disk.context, sector, data) || memcmp(data, name, length)) {
         return false;
     }
     for (size_t i = length; i < sizeof(data); ++i) {
@@ -17,13 +18,27 @@ static bool check_marker(uint64_t sector, const char *name, unsigned char fill)
     return true;
 }
 
-bool storage_probe(const struct virtio_block_info *info)
+bool storage_probe(struct block_device device)
 {
+    disk = device;
     for (int i = 0; i < 5; ++i) {
         if (!check_marker(0, "UCORE-FIRST", 0x55) ||
-            !check_marker(info->sectors - 1, "UCORE-LAST", 0xaa)) {
+            !check_marker(disk.sectors - 1, "UCORE-LAST", 0xaa)) {
             return false;
         }
     }
-    return !virtio_read_sector(info->sectors, data);
+    if (disk.read_sector(disk.context, disk.sectors, data) ||
+        disk.write_sector(disk.context, disk.sectors, data)) {
+        return false;
+    }
+    uint64_t middle = disk.sectors / 2;
+    if (disk.read_only) {
+        return !disk.write_sector(disk.context, middle, data);
+    }
+    static unsigned char pattern[512];
+    for (size_t i = 0; i < sizeof(pattern); ++i) {
+        pattern[i] = (unsigned char)i;
+    }
+    return disk.write_sector(disk.context, middle, pattern) && disk.flush(disk.context) &&
+           disk.read_sector(disk.context, middle, data) && !memcmp(data, pattern, sizeof(data));
 }

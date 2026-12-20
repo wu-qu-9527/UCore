@@ -10,6 +10,8 @@
 enum { BASE = 0x10000, PAGE = SV39_PAGE_SIZE };
 static _Alignas(PAGE) unsigned char ram[4 * PAGE];
 static bool ready;
+static uint32_t features;
+static struct block_device disk;
 static uint32_t status, word, events;
 static unsigned int notifications;
 static uint16_t index;
@@ -29,11 +31,17 @@ static void complete(void)
     struct virtio_request *r = (void *)d[0].address;
     unsigned int slot = index % QUEUE_SIZE;
     assert(avail->index == (uint16_t)(index + 1) && avail->ring[slot] == 0);
-    assert(d[0].length == 16 && d[0].flags == DESC_NEXT && d[0].next == 1);
+    assert(d[0].length == 16 && d[0].flags == DESC_NEXT && d[0].next == (r->type == 4 ? 2 : 1));
     assert(d[2].address == (uintptr_t)&r->status && d[2].length == 1 && d[2].flags == DESC_WRITE);
-    assert(r->type == 0 && r->sector == 7 && r->status == 0xff);
-    assert(d[1].address == (uintptr_t)r->data && d[1].length == 512);
-    assert(d[1].flags == (DESC_NEXT | DESC_WRITE) && d[1].next == 2);
+    assert(r->status == 0xff);
+    if (r->type == 4) {
+        assert(r->sector == 0);
+    } else {
+        assert(r->sector == 7);
+        assert(d[1].address == (uintptr_t)r->data && d[1].length == 512);
+        assert(d[1].flags == (r->type == 0 ? DESC_NEXT | DESC_WRITE : DESC_NEXT));
+        assert(d[1].next == 2);
+    }
     ++notifications;
     if (fault == TIMEOUT) {
         return;
@@ -41,7 +49,7 @@ static void complete(void)
     memset(r->data, 42, 512);
     r->status = fault == IO_ERROR;
     used->ring[slot].id = fault == BAD_ID;
-    used->ring[slot].length = fault == BAD_LENGTH ? 1 : 513;
+    used->ring[slot].length = fault == BAD_LENGTH || r->type != 0 ? 1 : 513;
     used->index = ++index + (fault == BAD_INDEX);
     events = fault == CONFIG ? 3 : 1;
 }
@@ -67,7 +75,7 @@ uint32_t mmio_read32(uintptr_t address)
 {
     switch (address - BASE) {
     case 0x070: return status;
-    case 0x010: return word == 1 ? 1 : 0;
+    case 0x010: return word == 1 ? 1 : features;
     case 0x100: return 8;
     case 0x034: return 4;
     case 0x044: return ready;
@@ -82,6 +90,7 @@ static void start(void)
     struct virtio_block_info info;
     assert(virtio_mmio_negotiate_block(window, &info));
     assert(virtio_mmio_start_block(window));
+    disk = virtio_block_device();
 }
 
 int main(void)
@@ -91,14 +100,14 @@ int main(void)
     assert(page_pool_init(&usable));
     unsigned char data[512];
     start();
-    assert(!virtio_read_sector(8, data) && !notifications);
+    assert(!disk.read_sector(disk.context, 8, data) && !notifications);
     for (unsigned int i = 0; i < 65538; ++i) {
-        assert(virtio_read_sector(7, data) && data[511] == 42);
+        assert(disk.read_sector(disk.context, 7, data) && data[511] == 42);
     }
     assert(index == 2 && !events);
     for (fault = IO_ERROR; fault <= CONFIG; ++fault) {
         memset(data, 99, sizeof(data));
-        assert(!virtio_read_sector(7, data));
+        assert(!disk.read_sector(disk.context, 7, data));
         for (size_t i = 0; i < sizeof(data); ++i) {
             assert(data[i] == 99);
         }
@@ -107,6 +116,18 @@ int main(void)
             start();
         }
     }
+    assert(virtio_mmio_stop_block());
+    features = 1 << 5;
+    start();
+    unsigned int before = notifications;
+    assert(!disk.write_sector(NULL, 7, data) && !disk.flush(NULL) && notifications == before);
+    assert(virtio_mmio_stop_block());
+    features = 1 << 9;
+    start();
+    fault = IO_ERROR;
+    assert(!disk.write_sector(NULL, 8, data) && notifications == before);
+    assert(!disk.write_sector(NULL, 7, data) && !disk.flush(NULL));
+    assert(notifications == before + 2);
     assert(virtio_mmio_stop_block());
     return 0;
 }

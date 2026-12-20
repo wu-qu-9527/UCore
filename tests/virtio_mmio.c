@@ -139,7 +139,7 @@ static void test_negotiation(void)
 
     dev = (struct mock_device){.offered = {RO | FLUSH | 1, 7}, .sectors = (1ULL << 32) + 7};
     assert(virtio_mmio_negotiate_block(block, &info));
-    assert(dev.status == 11 && dev.accepted[0] == RO && dev.accepted[1] == 1);
+    assert(dev.status == 11 && dev.accepted[0] == (RO | FLUSH) && dev.accepted[1] == 1);
     assert(dev.capacity_reads == 2 && info.sectors == dev.sectors);
     assert(info.read_only && info.flush_offered);
 

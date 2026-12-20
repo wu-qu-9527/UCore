@@ -106,8 +106,8 @@ static void init_devices(const struct fdt_info *info, const struct memory_map *m
     }
     kprintf("VirtIO block queue ready\n");
 #ifdef STORAGE_TEST
-    extern bool storage_probe(const struct virtio_block_info *info);
-    if (!storage_probe(&block)) {
+    extern bool storage_probe(struct block_device disk);
+    if (!storage_probe(virtio_block_device())) {
         panic("Storage probe failed");
     }
     kprintf("Storage probe passed\n");

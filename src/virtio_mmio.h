@@ -2,6 +2,7 @@
 #define UCORE_VIRTIO_MMIO_H
 
 #include "memory_map.h"
+#include "block.h"
 
 /* 返回首个现代 VirtIO 块设备在虚拟窗口表中的下标。未找到时返回 windows->count。 */
 size_t virtio_mmio_find_block(const struct memory_map *windows);
@@ -21,7 +22,7 @@ bool virtio_mmio_start_block(struct memory_range window);
 /* 停止提交并复位设备。复位超时返回 false，队列页保持隔离，可重试复位。 */
 bool virtio_mmio_stop_block(void);
 
-/* 串行读取一个 512 字节扇区，失败时不修改调用方缓冲区。 */
-bool virtio_read_sector(uint64_t sector, void *data);
+/* 仅在队列启动成功后获取，设备停止后接口返回失败。 */
+struct block_device virtio_block_device(void);
 
 #endif

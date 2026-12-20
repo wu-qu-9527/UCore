@@ -78,7 +78,7 @@ enum {
 
     /* 块设备特性低 32 位（SEL = 0）。 */
     VIRTIO_BLK_F_RO = 1 << 5,    /* 设备只读，驱动不能提交写请求。 */
-    VIRTIO_BLK_F_FLUSH = 1 << 9, /* 设备支持刷新写缓存，当前仅记录该能力。 */
+    VIRTIO_BLK_F_FLUSH = 1 << 9, /* 设备支持刷新写缓存。 */
 
     /* 通用特性 VIRTIO_F_VERSION_1 表示设备遵循 VirtIO 1.0 或更高版本。
      * 它的全局位号为 32，对应高 32 位（SEL = 1）中的第 0 位。 */
@@ -182,9 +182,8 @@ bool virtio_mmio_negotiate_block(struct memory_range window, struct virtio_block
         goto fail;
     }
 
-    /* 只写回双方都支持的特性。设备声明只读时接受 RO，其余低位清零。
-     * 保留原始 low 供下方查询 FLUSH，等实现刷新请求后再协商启用。 */
-    set_driver_features(base, 0, low & VIRTIO_BLK_F_RO);
+    /* 只协商已实现的只读与刷新特性。 */
+    set_driver_features(base, 0, low & (VIRTIO_BLK_F_RO | VIRTIO_BLK_F_FLUSH));
     set_driver_features(base, 1, VIRTIO_F_VERSION_1_HIGH);
 
     /* 设备可以清除 FEATURES_OK 来拒绝这组特性。回读时检查已设置的位
@@ -355,24 +354,67 @@ abort:
     return false;
 }
 
-bool virtio_read_sector(uint64_t sector, void *data)
+enum { BLOCK_IN = 0, BLOCK_OUT = 1, BLOCK_FLUSH = 4 };
+
+static bool submit(uint32_t type, uint64_t sector, void *output, const void *input)
 {
-    if (queue.state != QUEUE_RUNNING || data == NULL || sector >= queue.info.sectors) {
+    if (queue.state != QUEUE_RUNNING || sector >= queue.info.sectors) {
         return false;
     }
     struct virtio_request *request = (void *)queue.pages[REQUEST_PAGE];
     struct virtq_desc *desc = (void *)queue.pages[DESC_PAGE];
-    request->type = 0; /* VIRTIO_BLK_T_IN */
+    request->type = type;
     request->reserved = 0;
     request->sector = sector;
     request->status = 0xff;
-    desc[0] = (struct virtq_desc){(uintptr_t)request, 16, DESC_NEXT, 1};
-    desc[1] = (struct virtq_desc){(uintptr_t)request->data, 512, DESC_NEXT | DESC_WRITE, 2};
+    /* FLUSH 直接从请求头跳到状态字节。WRITE 的数据由设备读取，只有 IN 设置 WRITE 标志。 */
+    desc[0] = (struct virtq_desc){(uintptr_t)request, 16, DESC_NEXT, type == BLOCK_FLUSH ? 2 : 1};
+    if (type != BLOCK_FLUSH) {
+        uint16_t flags = DESC_NEXT;
+        if (type == BLOCK_IN) {
+            flags |= DESC_WRITE;
+        } else {
+            memcpy(request->data, input, SECTOR_SIZE);
+        }
+        desc[1] = (struct virtq_desc){(uintptr_t)request->data, SECTOR_SIZE, flags, 2};
+    }
     desc[2] = (struct virtq_desc){(uintptr_t)&request->status, 1, DESC_WRITE, 0};
     publish_request();
-    if (!wait_for_completion(513) || request->status != 0) {
+    /* 已用长度只计算设备写回的字节。 */
+    if (!wait_for_completion(type == BLOCK_IN ? SECTOR_SIZE + 1 : 1) || request->status != 0) {
         return false;
     }
-    memcpy(data, request->data, 512);
+    if (type == BLOCK_IN) {
+        memcpy(output, request->data, SECTOR_SIZE);
+    }
     return true;
+}
+
+static bool read_sector(void *context, uint64_t sector, void *data)
+{
+    (void)context;
+    return data && submit(BLOCK_IN, sector, data, NULL);
+}
+
+static bool write_sector(void *context, uint64_t sector, const void *data)
+{
+    (void)context;
+    return data && !queue.info.read_only && submit(BLOCK_OUT, sector, NULL, data);
+}
+
+static bool flush(void *context)
+{
+    (void)context;
+    return queue.info.flush_offered && submit(BLOCK_FLUSH, 0, NULL, NULL);
+}
+
+struct block_device virtio_block_device(void)
+{
+    return (struct block_device){
+        .sectors = queue.info.sectors,
+        .read_only = queue.info.read_only,
+        .read_sector = read_sector,
+        .write_sector = write_sector,
+        .flush = flush,
+    };
 }

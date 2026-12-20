@@ -173,7 +173,7 @@ if (mmio_read32(base + 0x000) == 0x74726976 &&
 
 1. 向 `Status`（偏移 `0x070`）写 0，等待读回 0。然后依次写 1 和 3，分别表示已识别设备（`ACKNOWLEDGE`）和已有驱动接管（追加 `DRIVER`）。
 2. 向 `DeviceFeaturesSel` 分别写 0 和 1，每次从 `DeviceFeatures` 读 32 位。低字的第 5 位表示只读，第 9 位表示支持刷新。高字的第 0 位对应全局第 32 位 `VIRTIO_F_VERSION_1`，缺少它就停止初始化。
-3. 通过 `DriverFeaturesSel` 和 `DriverFeatures` 写回驱动接受的两组特性。当前接受版本位和设备声明的只读位。日志中的 `flush_offered=1` 只代表设备支持刷新，等驱动实现刷新请求后再接受该位。
+3. 通过 `DriverFeaturesSel` 和 `DriverFeatures` 写回驱动接受的两组特性。当前接受版本位和设备声明的只读、刷新位。没有协商刷新时，`flush` 返回失败，调用方不能据此声称数据已持久化。
 4. 追加 `FEATURES_OK`，将状态从 3 写到 11，再读回确认。设备可以清除此位来拒绝协商。只有队列准备完毕后才能追加 `DRIVER_OK`。
 
 块设备配置区的第一个字段是 64 位的扇区总数。驱动先读 `ConfigGeneration`（`0x0fc`），再读容量低字（`0x100`）和高字（`0x104`），最后重读代次。两次代次相同才拼接高低字，否则整组重读，避免混用扩容前后的数据。复位等待和配置重读分别限时 100 ms。超时、协商失败或容量为零时，内核跳过该设备并继续启动。
@@ -248,7 +248,7 @@ RISC-V 的 `fence` 用 `r/w` 表示普通内存读写，`i/o` 表示设备输入
 ./tests/storage.sh
 ```
 
-找到脚本输出的 `Storage test directory`，在对应目录查看 `virt.dts` 和 `virtio-mmio.txt`。选取任意一条记录，按第 2 节计算 `DeviceID` 的物理地址。本机无盘时报告 `VirtIO block device absent`，挂盘时报告 `VirtIO block device pa=0x10001000 va=0x40007000`。两种挂盘方式均报告 `sectors=16384`（8 MiB ÷ 512 字节），可写盘报告 `read_only=0`，只读盘报告 `read_only=1`。两种挂盘方式都会报告 `VirtIO block queue ready`。独立测试内核读取首尾标记，默认内核不提交磁盘请求。后续读写见[第六阶段规划](../planning/plan.md)。
+找到脚本输出的 `Storage test directory`，在对应目录查看 `virt.dts` 和 `virtio-mmio.txt`。选取任意一条记录，按第 2 节计算 `DeviceID` 的物理地址。本机无盘时报告 `VirtIO block device absent`，挂盘时报告 `VirtIO block device pa=0x10001000 va=0x40007000`。两种挂盘方式均报告 `sectors=16384`（8 MiB ÷ 512 字节），可写盘报告 `read_only=0`，只读盘报告 `read_only=1`。两种挂盘方式都会报告 `VirtIO block queue ready`。独立测试内核读取首尾标记，在副本中写入中间扇区并刷新，默认内核不提交磁盘请求。后续读写见[第六阶段规划](../planning/plan.md)。
 
 | 观察结果 | 优先检查 |
 | --- | --- |

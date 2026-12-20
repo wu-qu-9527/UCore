@@ -62,12 +62,25 @@ for readonly in 0 1; do
 done
 
 ./build.sh build/tests/storage.elf
-timeout 15 "${QEMU:-qemu-system-riscv64}" -machine virt -bios "$UCORE_BIOS" -smp 1 -m 128 \
-    -display none -serial stdio -monitor none -kernel build/tests/storage.elf \
-    -drive "$drive" "${disk_args[@]}" > "$work/read.log"
-grep -q "^Storage probe passed" "$work/read.log"
-grep -q "^Shutdown." "$work/read.log"
-
-# 整盘校验同时覆盖长度、首尾标记和中间的空白扇区。
+# 写测试只挂载本轮创建的副本，原始标记盘始终不变。
+cp "$image" "$work/write.raw"
+for mode in on off; do
+    timeout 15 "${QEMU:-qemu-system-riscv64}" -machine virt -bios "$UCORE_BIOS" -smp 1 -m 128 \
+        -display none -serial stdio -monitor none -kernel build/tests/storage.elf \
+        -drive "if=none,id=disk0,format=raw,file=$work/write.raw,readonly=$mode" "${disk_args[@]}" > "$work/io-$mode.log"
+    grep -q "^Storage probe passed" "$work/io-$mode.log"
+    grep -q "^Shutdown\." "$work/io-$mode.log"
+    if [[ $mode == on ]]; then
+        cmp "$image" "$work/write.raw"
+    fi
+done
+python3 - "$image" "$work/write.raw" <<'PY'
+from pathlib import Path
+import sys
+expected = bytearray(Path(sys.argv[1]).read_bytes())
+start = len(expected) // 2
+expected[start:start + 512] = bytes(range(256)) * 2
+assert Path(sys.argv[2]).read_bytes() == expected
+PY
 sha256sum --check "$work/disk.sha256"
-echo "Storage test passed: sector reads passed and the 8 MiB image is unchanged."
+echo "Storage passed: markers, read-only rejection, sector write, flush and whole-image comparison."
