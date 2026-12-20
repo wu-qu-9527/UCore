@@ -1,0 +1,29 @@
+#ifndef UCORE_FD_H
+#define UCORE_FD_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+enum { FD_LIMIT = 16, FD_READ = 1, FD_WRITE = 2 };
+enum file_kind { CONSOLE, REGULAR };
+
+/* fd 只属于一个进程。fork 后父子表项指向同一个对象，共享文件偏移。 */
+struct open_file {
+    unsigned int refs;
+    enum file_kind kind;
+    unsigned int mode;
+    size_t offset;
+    char name[32];
+};
+
+struct fd_table {
+    struct open_file *slots[FD_LIMIT];
+};
+
+int fd_allocate(struct fd_table *table, enum file_kind kind, unsigned int mode);
+struct open_file *fd_get(const struct fd_table *table, long fd);
+int fd_close(struct fd_table *table, long fd);
+void fd_close_all(struct fd_table *table);
+void fd_inherit(struct fd_table *empty, const struct fd_table *parent);
+
+#endif
