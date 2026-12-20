@@ -43,3 +43,6 @@ raw[4*4096:4*4096+4] = b"tail"
 Path(sys.argv[2]).write_bytes(raw)
 PY
 build/tests/ucfs "$work/sample.raw" sample
+cc -std=c11 -Wall -Wextra -Werror -O2 tests/ucfs_write.c src/ucfs.c src/ucfs_alloc.c -o build/tests/ucfs_write
+build/tests/ucfs_write
+echo "UCFS allocation and rollback passed."

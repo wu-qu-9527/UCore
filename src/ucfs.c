@@ -1,4 +1,4 @@
-#include "ucfs.h"
+#include "ucfs_internal.h"
 #include "memory.h"
 
 static bool read_block(struct ucfs *fs, uint32_t block, unsigned char *data)
@@ -13,11 +13,6 @@ static bool read_block(struct ucfs *fs, uint32_t block, unsigned char *data)
         }
     }
     return true;
-}
-
-static bool allocated(const struct ucfs *fs, uint32_t block)
-{
-    return (fs->bitmap[block / 8] & (1u << (block % 8))) != 0;
 }
 
 static bool valid_layout(struct ucfs *fs)
@@ -71,11 +66,6 @@ static bool valid_name(const char *name)
     return false;
 }
 
-static unsigned char *inode_at(struct ucfs *fs, uint32_t number)
-{
-    return fs->inodes + (number - 1) * RECORD_SIZE;
-}
-
 /* 目录项在挂载时已检查，0 号 inode 保留作未找到标记。 */
 static uint32_t lookup(const struct ucfs *fs, const char *name)
 {
@@ -87,11 +77,6 @@ static uint32_t lookup(const struct ucfs *fs, const char *name)
         }
     }
     return 0;
-}
-
-static uint32_t direct_block(const unsigned char *inode, size_t index)
-{
-    return get_u32(inode + INODE_DIRECT + index * 4);
 }
 
 /* 用工作页重建块占用关系，拒绝共享、悬空或指向元数据的指针。 */
