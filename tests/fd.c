@@ -20,6 +20,15 @@ int main(void)
     fd_close_all(&a);
     fd_close_all(&b);
     assert(!first->refs);
+    for (int i = 0; i < 200; ++i) {
+        assert(fd_install_console(&a));
+        fd_inherit(&b, &a);
+        struct open_file *output = fd_get(&b, 1);
+        fd_close_all(&a);
+        assert(output->refs == 1);
+        fd_close_all(&b);
+        assert(!output->refs);
+    }
     struct fd_table pool[USER_TASK_LIMIT] = {0};
     for (int i = 0; i < USER_TASK_LIMIT * FD_LIMIT - 2; ++i) {
         assert(fd_allocate(&pool[i / FD_LIMIT], REGULAR, FD_READ) >= 0);

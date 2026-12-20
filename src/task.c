@@ -111,8 +111,8 @@ long task_sleep(uint64_t seconds)
     return 0;
 }
 
-/* 退出时先归还页表、数据页和内核栈。父进程读取状态后才释放控制块。 */
-static void release_memory(struct task *task)
+/* 退出时先关闭描述符，归还页表、数据页和内核栈。父进程读取状态后才释放控制块。 */
+static void release_resources(struct task *task)
 {
     fd_close_all(&task->files);
     address_space_destroy(&task->space);
@@ -174,7 +174,7 @@ static bool task_create(const struct user_app *app)
     }
     if (!fd_install_console(&task->files) ||
         !address_space_init(&task->space, sv39_free_slot(), &image)) {
-        release_memory(task);
+        release_resources(task);
         kfree(task);
         return false;
     }
@@ -193,13 +193,14 @@ long task_fork(const struct trap_frame *frame)
         return -1;
     }
     if (!address_space_clone(&child->space, &running_task->space)) {
-        release_memory(child);
+        release_resources(child);
         kfree(child);
         return -1;
     }
-    /* trap_handle 已跳过 ecall。父子从同一条指令继续，只有返回值不同。 */
+    /* 克隆成功后才增加引用，后续发布任务不再分配资源。 */
     fd_inherit(&child->files, &running_task->files);
     child->parent = running_task;
+    /* trap_handle 已跳过 ecall。父子从同一条指令继续，只有返回值不同。 */
     child->fork_frame = *frame;
     child->fork_frame.a0 = 0;
     start_task(child);
@@ -237,7 +238,7 @@ long task_exec(struct trap_frame *frame, uintptr_t name)
         return -1;
     }
 
-    /* 切换后仍在共享的内核栈上。保留 PID 和亲属关系，重置用户寄存器。 */
+    /* 切换后仍在共享的内核栈上。保留 fd 表、PID 和亲属关系，重置用户寄存器。 */
     struct task *task = running_task;
     if (!sv39_enable(replacement.root)) {
         /* 无法确认当前页表时不能释放它，也不能返回用户态。 */
@@ -291,7 +292,7 @@ long task_waitpid(long pid, uintptr_t status)
 static void finish_task(struct task *task)
 {
     kprintf("U-mode %s exited with status %ld\n", task->name, task->exit_status);
-    release_memory(task);
+    release_resources(task);
     /* 没有 init 进程，孤儿退出时由管理器直接回收。 */
     for (size_t i = 0; i < USER_TASK_LIMIT; ++i) {
         struct task *child = tasks[i];
@@ -399,7 +400,7 @@ cleanup:
     list_init(&sleeping);
     for (size_t i = 0; i < USER_TASK_LIMIT; ++i) {
         if (tasks[i] != NULL) {
-            release_memory(tasks[i]);
+            release_resources(tasks[i]);
             reap_task(tasks[i]);
         }
     }

@@ -39,11 +39,18 @@ void user_main(void)
 
     pid = user_fork();
     if (pid == 0) {
+        if (user_close(2) || user_exec("missing") != -1 ||
+            user_write_fd(2, NULL, 0) != -1 || user_write_fd(1, NULL, 0)) {
+            user_exit(22);
+        }
         user_exec("test_b");
         user_exit(13);
     }
     if (pid <= 0 || user_waitpid(pid, &status) != pid || status != pid) {
         user_exit(14);
+    }
+    if (user_write_fd(2, NULL, 0)) {
+        user_exit(23);
     }
     free((void *)heap);
 

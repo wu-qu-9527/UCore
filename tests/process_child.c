@@ -11,6 +11,8 @@ void user_main(void)
     if (marker != 0 || user_write((void *)user_brk(0), 1) != -1) {
         user_exit(100);
     }
-    user_write("exec ok\n", 8);
+    if (user_write_fd(2, NULL, 0) != -1 || user_write("exec ok\n", 8) != 8) {
+        user_exit(101);
+    }
     user_exit(pid);
 }
