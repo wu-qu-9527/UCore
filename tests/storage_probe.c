@@ -39,6 +39,6 @@ bool storage_probe(struct block_device device)
     for (size_t i = 0; i < sizeof(pattern); ++i) {
         pattern[i] = (unsigned char)i;
     }
-    return disk.write_sector(disk.context, middle, pattern) && disk.flush(disk.context) &&
+    return disk.write_sector(disk.context, middle, pattern) && disk.flush && disk.flush(disk.context) &&
            disk.read_sector(disk.context, middle, data) && !memcmp(data, pattern, sizeof(data));
 }

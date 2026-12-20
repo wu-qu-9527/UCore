@@ -120,7 +120,7 @@ int main(void)
     features = 1 << 5;
     start();
     unsigned int before = notifications;
-    assert(!disk.write_sector(NULL, 7, data) && !disk.flush(NULL) && notifications == before);
+    assert(!disk.write_sector(NULL, 7, data) && !disk.flush && notifications == before);
     assert(virtio_mmio_stop_block());
     features = 1 << 9;
     start();

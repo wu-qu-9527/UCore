@@ -22,4 +22,10 @@ bool ucfs_mount(struct ucfs *fs, struct block_device disk);
 /* 返回实际读取字节数，EOF 返回 0。名称无效、文件不存在或 I/O 失败返回 -1。 */
 long ucfs_read(struct ucfs *fs, const char *name, size_t offset, void *data, size_t size);
 
+/* 创建空文件，重名或目录已满返回 false。 */
+bool ucfs_create(struct ucfs *fs, const char *name);
+
+/* 从 offset 覆盖或追加，不允许空洞。同步成功返回 size，失败返回 -1，已写数据可能保留。 */
+long ucfs_write(struct ucfs *fs, const char *name, size_t offset, const void *data, size_t size);
+
 #endif

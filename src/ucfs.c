@@ -175,3 +175,110 @@ long ucfs_read(struct ucfs *fs, const char *name, size_t offset, void *data, siz
     }
     return (long)done;
 }
+
+static bool writable(const struct ucfs *fs)
+{
+    return fs->mounted && !fs->disk.read_only && fs->disk.write_sector && fs->disk.flush;
+}
+
+/* 数据已写入。按分配信息、inode、目录的顺序提交元数据，最后请求设备刷新。
+ * 一旦提交中途失败，内存和磁盘可能不一致，必须重新挂载并校验。 */
+static bool sync_metadata(struct ucfs *fs, bool new_entry)
+{
+    if (!ucfs_write_block(fs, BITMAP_BLOCK, fs->bitmap) ||
+        !ucfs_write_block(fs, SUPER_BLOCK, fs->super) ||
+        !ucfs_write_block(fs, INODE_BLOCK, fs->inodes) ||
+        (new_entry && !ucfs_write_block(fs, ROOT_BLOCK, fs->root)) ||
+        !fs->disk.flush(fs->disk.context)) {
+        fs->mounted = false;
+        return false;
+    }
+    return true;
+}
+
+bool ucfs_create(struct ucfs *fs, const char *name)
+{
+    if (!writable(fs) || !valid_name(name) || lookup(fs, name)) {
+        return false;
+    }
+    for (size_t i = 0; i < INODE_COUNT; ++i) {
+        unsigned char *entry = fs->root + i * RECORD_SIZE;
+        if (get_u32(entry + ENTRY_INODE)) {
+            continue;
+        }
+        uint32_t number = ucfs_alloc_inode(fs);
+        if (!number) {
+            return false;
+        }
+        memset(entry, 0, RECORD_SIZE);
+        put_u32(entry + ENTRY_INODE, number);
+        memcpy(entry + ENTRY_NAME, name, strlen(name) + 1);
+        if (!sync_metadata(fs, true)) {
+            memset(entry, 0, RECORD_SIZE);
+            ucfs_free_inode(fs, number);
+            return false;
+        }
+        return true;
+    }
+    return false;
+}
+
+static size_t blocks_for(size_t size)
+{
+    return (size + BLOCK_SIZE - 1) / BLOCK_SIZE;
+}
+
+long ucfs_write(struct ucfs *fs, const char *name, size_t offset, const void *data, size_t size)
+{
+    if (!writable(fs) || !valid_name(name) || (!data && size)) {
+        return -1;
+    }
+    uint32_t number = lookup(fs, name);
+    if (!number) {
+        return -1;
+    }
+    unsigned char *inode = inode_at(fs, number);
+    size_t length = get_u32(inode + INODE_SIZE);
+    if (offset > length || size > MAX_FILE_SIZE - offset) {
+        return -1;
+    }
+    if (!size) {
+        return 0;
+    }
+
+    /* 先预留本次写入需要的全部空间，避免磁盘满时覆盖原文件的前半段。 */
+    size_t end = offset + size;
+    if (!ucfs_reserve(fs, inode, blocks_for(end))) {
+        return -1;
+    }
+    const unsigned char *src = data;
+    while (offset < end) {
+        uint32_t b = direct_block(inode, offset / BLOCK_SIZE);
+        size_t within = offset % BLOCK_SIZE;
+        size_t chunk = BLOCK_SIZE - within;
+        if (chunk > end - offset) {
+            chunk = end - offset;
+        }
+        /* 部分覆盖时保留原有前缀和后缀，新分配的块已清零。 */
+        if (chunk != BLOCK_SIZE && !read_block(fs, b, fs->scratch)) {
+            goto rollback;
+        }
+        memcpy(fs->scratch + within, src, chunk);
+        if (!ucfs_write_block(fs, b, fs->scratch)) {
+            goto rollback;
+        }
+        offset += chunk;
+        src += chunk;
+    }
+    if (end > length) {
+        put_u32(inode + INODE_SIZE, end);
+    }
+    if (sync_metadata(fs, false)) {
+        return (long)size;
+    }
+
+rollback:
+    put_u32(inode + INODE_SIZE, length);
+    ucfs_release_from(fs, inode, blocks_for(length));
+    return -1;
+}

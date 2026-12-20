@@ -23,7 +23,7 @@ assert struct.unpack_from("<4s8I", raw) == (b"UCFS", 1, 2048, 1, 2, 3, 4, 2044, 
 assert not any(raw[36:4096]) and raw[4096] == 15 and not any(raw[4097:])
 PY
 echo "UCFS format and exclusive image creation passed."
-cc -std=c11 -Wall -Wextra -Werror -O2 tests/ucfs.c src/ucfs.c -o build/tests/ucfs
+cc -std=c11 -Wall -Wextra -Werror -O2 tests/ucfs.c src/ucfs.c src/ucfs_alloc.c -o build/tests/ucfs
 build/tests/ucfs "$image"
 echo "UCFS mount passed."
 # 独立生成不连续的两个数据块和一个空文件。

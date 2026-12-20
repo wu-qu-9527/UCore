@@ -415,6 +415,6 @@ struct block_device virtio_block_device(void)
         .read_only = queue.info.read_only,
         .read_sector = read_sector,
         .write_sector = write_sector,
-        .flush = flush,
+        .flush = queue.info.flush_offered ? flush : NULL,
     };
 }
