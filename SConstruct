@@ -60,6 +60,7 @@ objects = [
     env.Object("build/sbi.o", f"{riscv_dir}/sbi.c"),
     env.Object("build/mmio.o", f"{riscv_dir}/mmio.c"),
     env.Object("build/virtio_mmio.o", "src/virtio_mmio.c"),
+    env.Object("build/ucfs.o", "src/ucfs.c"),
     env.Object("build/sv39.o", f"{riscv_dir}/sv39.c"),
     env.Object("build/sv39_mmu.o", f"{riscv_dir}/sv39_mmu.c"),
     env.Object("build/timer.o", f"{riscv_dir}/timer.c"),
