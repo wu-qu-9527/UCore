@@ -158,3 +158,8 @@ def single_app(name, source):
 
 
 single_app("files", "tests/files.c")
+
+input_main = env.Object("build/tests/input_main.o", "src/kernel.c", CPPDEFINES=["INPUT_TEST"])
+input_probe = env.Object("build/tests/input_probe.o", "tests/input_probe.c")
+input_kernel = env.Program("build/tests/input.elf", [*common_objects, user_apps, input_main, input_probe])
+env.Depends(input_kernel, linker_script)

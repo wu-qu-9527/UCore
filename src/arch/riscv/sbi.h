@@ -2,6 +2,10 @@
 #define UCORE_RISCV_SBI_H
 
 #include <stdint.h>
+#include <stddef.h>
+
+/* DBCN 非阻塞读，返回读取字节数，0 表示暂时无输入，负数表示固件错误。 */
+long sbi_console_read(uintptr_t physical, size_t capacity);
 
 /* Write one byte through the SBI Debug Console extension and return SBI status. */
 long sbi_console_write_byte(unsigned char ch);

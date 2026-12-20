@@ -136,6 +136,12 @@ void kernel_main(unsigned long hart_id, const void *dtb)
     trap_init();
     uintptr_t root = init_paging(&info, &mmio);
     init_devices(&info, &mmio);
+#ifdef INPUT_TEST
+    extern bool input_probe(void);
+    if (!input_probe()) {
+        panic("DBCN input failed");
+    }
+#endif
     task_manager_run(root);
     root_fs()->mounted = false;
     if (!virtio_mmio_stop_block()) {

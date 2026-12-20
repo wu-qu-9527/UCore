@@ -38,3 +38,7 @@ QEMU 加载 `build/kernel.elf`，把内核镜像的最低加载地址交给 Open
 ```
 
 OpenSBI 的启动日志会显示 `Next Address` 为 `0x80200000`，`Next Mode` 为 `S-mode`。默认内核完成设备初始化后输出 `Shutdown.`，通过 SRST 让 QEMU 关机。
+
+## 调试控制台输入
+
+[DBCN 读取调用](https://docs.riscv.org/reference/sbi/_attachments/riscv-sbi.pdf#page=52) 用功能号 1。UCore 在 RV64 上把字节上限和内核缓冲区的物理地址分别传入 `a0`、`a1`，`a2` 置零。返回时先检查 `a0` 中的错误码，再取 `a1` 中的实际字节数。计数为零表示当前无输入。收到字节值 0 时，计数仍然会增加。运行 `./tests/input.sh` 可以验证这两种情况。
