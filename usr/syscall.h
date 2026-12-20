@@ -9,6 +9,7 @@ long user_syscall(unsigned long number, unsigned long arg0, unsigned long arg1, 
 #include "../src/open_flags.h"
 long user_open(const char *name, unsigned long flags);
 long user_close(long fd);
+long user_read(long fd, void *buffer, size_t size);
 long user_write_fd(long fd, const void *buffer, size_t size);
 
 /* fork returns the child PID to the parent, zero to the child, or -1 on failure. */

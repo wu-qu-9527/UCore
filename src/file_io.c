@@ -79,3 +79,37 @@ long sys_open(uintptr_t address, unsigned long flags)
     memcpy(fd_get(files, fd)->name, name, strlen(name) + 1);
     return fd;
 }
+
+/* 常规文件 I/O 在单 hart 内核中同步执行，期间不切换任务。 */
+static unsigned char file_buffer[BLOCK_SIZE];
+
+static size_t file_chunk(uintptr_t address, size_t offset, size_t left)
+{
+    size_t page = SV39_PAGE_SIZE - address % SV39_PAGE_SIZE;
+    size_t block = BLOCK_SIZE - offset % BLOCK_SIZE;
+    size_t bytes = page < block ? page : block;
+    return bytes < left ? bytes : left;
+}
+
+long sys_read(long fd, uintptr_t address, size_t size)
+{
+    struct open_file *file = fd_get(task_files(), fd);
+    if (!file || !(file->mode & FD_READ) || file->kind != REGULAR ||
+        size > LONG_MAX || (size && size - 1 > UINTPTR_MAX - address)) {
+        return -1;
+    }
+    size_t done = 0;
+    while (done < size) {
+        size_t bytes = file_chunk(address + done, file->offset, size - done);
+        long n = ucfs_read(root_fs(), file->name, file->offset, file_buffer, bytes);
+        if (n == 0) {
+            break;
+        }
+        if (n < 0 || !copy_to_user(task_current_space(), address + done, file_buffer, n)) {
+            return done ? (long)done : -1;
+        }
+        file->offset += n;
+        done += n;
+    }
+    return (long)done;
+}

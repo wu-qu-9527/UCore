@@ -73,3 +73,8 @@ long user_open(const char *name, unsigned long flags)
 {
     return user_syscall(USER_SYS_OPEN, (uintptr_t)name, flags, 0);
 }
+
+long user_read(long fd, void *buffer, size_t size)
+{
+    return user_syscall(USER_SYS_READ, fd, (uintptr_t)buffer, size);
+}

@@ -22,5 +22,23 @@ void user_main(void)
     for (int i = 4; i < 16; ++i) {
         user_close(i);
     }
+    static _Alignas(4096) unsigned char data[8192];
+    long sample = user_open("sample", FD_READ);
+    if (user_read(fd, data, 1) != 0 || sample != 4 ||
+        user_read(sample, (void *)"readonly", 1) != -1 ||
+        user_read(sample, data, sizeof(data)) != 4100 || user_read(sample, data, 1)) {
+        user_exit(5);
+    }
+    for (size_t i = 0; i < 4100; ++i) {
+        if (data[i] != (unsigned char)i) {
+            user_exit(6);
+        }
+    }
+    user_close(sample);
+    sample = user_open("sample", FD_READ);
+    if (user_read(sample, data + sizeof(data) - 1, 2) != 1 ||
+        user_read(sample, data, 1) != 1 || data[0] != 1) {
+        user_exit(7);
+    }
     user_exit(0);
 }
