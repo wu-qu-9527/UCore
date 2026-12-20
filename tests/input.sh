@@ -19,6 +19,10 @@ from serial_session import qemu
 with qemu("build/stdin_probe.elf", "build/tests/stdin.log") as guest:
     guest.expect(b"stdin ready")
     guest.send(b"ab")
+    guest.expect(b"child ready")
+    guest.expect(b"timer awake")
+    guest.send(b"xy")
+    guest.expect(b"readers ok")
     guest.expect(b"U-mode stdin_probe exited with status 0")
     guest.shutdown()
 PY

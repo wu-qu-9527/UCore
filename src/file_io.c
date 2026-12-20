@@ -124,8 +124,11 @@ long sys_read(long fd, uintptr_t address, size_t size)
     }
     if (file->kind == CONSOLE && size) {
         const unsigned char *data;
-        long n = console_peek(&data);
-        if (n <= 0) {
+        long n;
+        while ((n = console_peek(&data)) == 0) {
+            task_wait_input();
+        }
+        if (n < 0) {
             return n;
         }
         size_t bytes = (size_t)n < size ? (size_t)n : size;

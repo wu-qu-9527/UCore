@@ -23,5 +23,6 @@ long task_sleep(uint64_t seconds);
 
 /* Suspend the current user task in its trap handler and return when rescheduled. */
 void task_yield(void);
+void task_wait_input(void);
 
 #endif

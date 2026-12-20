@@ -7,6 +7,7 @@
 #include "arch/riscv/trap.h"
 #include "arch/riscv/trap_frame.h"
 #include "fd.h"
+#include "console.h"
 #include "kmalloc.h"
 #include "kprintf.h"
 #include "list.h"
@@ -24,6 +25,7 @@ enum task_state {
     TASK_RUNNING,
     TASK_SLEEPING,
     TASK_WAITING,
+    TASK_INPUT,
     TASK_EXITED,
 };
 
@@ -52,6 +54,7 @@ struct task {
 /* 运行中的任务不在队列中。就绪队列按 FIFO 轮转，睡眠队列按唤醒时间升序排列。 */
 static LIST_HEAD(ready);
 static LIST_HEAD(sleeping);
+static LIST_HEAD(readers);
 /* 包含阻塞和已退出待回收的任务。进程表索引、PID、页表槽位互相独立。 */
 static struct task *tasks[USER_TASK_LIMIT];
 static unsigned long next_pid = 1;
@@ -87,6 +90,32 @@ void task_yield(void)
     struct task *task = running_task;
     task->state = TASK_READY;
     task_switch(&task->context, &manager_context);
+}
+
+void task_wait_input(void)
+{
+    struct task *task = running_task;
+    task->state = TASK_INPUT;
+    list_add_tail(&task->link, &readers);
+    task_switch(&task->context, &manager_context);
+}
+
+/* 只在有读者时轮询。无输入时把下一次检查并入睡眠和时间片的截止时间。 */
+static uint64_t poll_input(uint64_t wakeup)
+{
+    if (list_empty(&readers)) {
+        return wakeup;
+    }
+    const unsigned char *data;
+    if (console_peek(&data) != 0) {
+        struct task *reader = list_entry(readers.next, struct task, link);
+        list_del(&reader->link);
+        reader->state = TASK_READY;
+        list_add_tail(&reader->link, &ready);
+        return wakeup;
+    }
+    uint64_t poll = timer_now() + QEMU_VIRT_TIMEBASE_HZ / 100;
+    return poll < wakeup ? poll : wakeup;
 }
 
 unsigned long task_current_pid(void)
@@ -343,8 +372,8 @@ void task_manager_run(uintptr_t kernel_root)
         }
     }
 
-    while (!list_empty(&ready) || !list_empty(&sleeping)) {
-        uint64_t wakeup = wake_sleepers();
+    while (!list_empty(&ready) || !list_empty(&sleeping) || !list_empty(&readers)) {
+        uint64_t wakeup = poll_input(wake_sleepers());
         if (list_empty(&ready)) {
             if (timer_wait_until(wakeup) != 0) {
                 kprintf("Failed to wait for sleeping tasks\n");
@@ -391,6 +420,7 @@ void task_manager_run(uintptr_t kernel_root)
 cleanup:
     list_init(&ready);
     list_init(&sleeping);
+    list_init(&readers);
     for (size_t i = 0; i < USER_TASK_LIMIT; ++i) {
         if (tasks[i] != NULL) {
             release_resources(tasks[i]);
