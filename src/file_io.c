@@ -1,0 +1,47 @@
+#include "file_io.h"
+#include "arch/riscv/sbi.h"
+#include "arch/riscv/sv39.h"
+#include "fd.h"
+#include "task.h"
+#include "user_memory.h"
+#include <limits.h>
+
+long sys_write(long fd, uintptr_t address, size_t size)
+{
+    struct open_file *file = fd_get(task_files(), fd);
+    if (!file || !(file->mode & FD_WRITE) || file->kind != CONSOLE) {
+        return -1;
+    }
+    if (size == 0) {
+        return 0;
+    }
+    if (size > LONG_MAX || size - 1 > UINTPTR_MAX - address) {
+        return -1;
+    }
+
+    const struct address_space *space = task_current_space();
+    unsigned char buffer[128];
+    size_t written = 0;
+    while (written < size) {
+        /* 每次只复制当前页的数据，下一页无效时仍能输出本页的有效前缀。 */
+        uintptr_t current = address + written;
+        size_t page_left = SV39_PAGE_SIZE - (current & (SV39_PAGE_SIZE - 1));
+        size_t bytes = size - written;
+        if (bytes > sizeof(buffer)) {
+            bytes = sizeof(buffer);
+        }
+        if (bytes > page_left) {
+            bytes = page_left;
+        }
+        if (!copy_from_user(space, buffer, current, bytes)) {
+            return written ? (long)written : -1;
+        }
+        for (size_t i = 0; i < bytes; ++i) {
+            if (sbi_console_write_byte(buffer[i]) != 0) {
+                return written ? (long)written : -1;
+            }
+            ++written;
+        }
+    }
+    return (long)written;
+}

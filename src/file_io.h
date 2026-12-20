@@ -1,0 +1,9 @@
+#ifndef UCORE_FILE_IO_H
+#define UCORE_FILE_IO_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+long sys_write(long fd, uintptr_t address, size_t size);
+
+#endif

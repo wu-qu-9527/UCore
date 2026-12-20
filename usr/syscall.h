@@ -6,8 +6,10 @@
 
 long user_syscall(unsigned long number, unsigned long arg0, unsigned long arg1, unsigned long arg2);
 
-/* fork returns the child PID to the parent, zero to the child, or -1 on failure. */
 long user_close(long fd);
+long user_write_fd(long fd, const void *buffer, size_t size);
+
+/* fork returns the child PID to the parent, zero to the child, or -1 on failure. */
 
 long user_fork(void);
 /* Replace this process with a named embedded app. Only returns on failure. */

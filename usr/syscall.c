@@ -24,7 +24,12 @@ uintptr_t user_brk(uintptr_t requested)
 
 long user_write(const void *buffer, size_t size)
 {
-    return user_syscall(USER_SYS_WRITE, (unsigned long)buffer, size, 0);
+    return user_write_fd(1, buffer, size);
+}
+
+long user_write_fd(long fd, const void *buffer, size_t size)
+{
+    return user_syscall(USER_SYS_WRITE, fd, (uintptr_t)buffer, size);
 }
 
 long user_putchar(unsigned char ch)

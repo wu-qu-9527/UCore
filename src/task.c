@@ -198,6 +198,7 @@ long task_fork(const struct trap_frame *frame)
         return -1;
     }
     /* trap_handle 已跳过 ecall。父子从同一条指令继续，只有返回值不同。 */
+    fd_inherit(&child->files, &running_task->files);
     child->parent = running_task;
     child->fork_frame = *frame;
     child->fork_frame.a0 = 0;

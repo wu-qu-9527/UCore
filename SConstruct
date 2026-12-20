@@ -72,6 +72,7 @@ objects = [
     env.Object("build/address_space.o", "src/address_space.c"),
     env.Object("build/user_memory.o", "src/user_memory.c"),
     env.Object("build/fd.o", "src/fd.c"),
+    env.Object("build/file_io.o", "src/file_io.c"),
     env.Object("build/task.o", "src/task.c"),
     env.Object("build/task_switch.o", f"{riscv_dir}/task_switch.S"),
     memory,

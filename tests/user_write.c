@@ -39,7 +39,10 @@ void user_main(void)
         user_write("ok\n", 3) != 3) {
         user_exit(3);
     }
-    if (user_close(-1) != -1 || user_close(2) || user_close(2) != -1) {
+    if (user_write_fd(0, NULL, 0) != -1 || user_write_fd(2, "err\n", 4) != 4) {
+        user_exit(12);
+    }
+    if (user_close(-1) != -1 || user_close(2) || user_close(2) != -1 || user_write_fd(2, NULL, 0) != -1) {
         user_exit(11);
     }
     user_exit(0);
