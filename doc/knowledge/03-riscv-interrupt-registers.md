@@ -88,7 +88,7 @@ M 模式有对应的一组寄存器。`mtvec` 指定入口，`mcause`、`mepc`�
 ```bash
 . ./env.sh
 ./build.sh
-./run.sh
+./run.sh --kernel
 ./tests/boot.sh
 ./tests/user_sleep.sh
 ```

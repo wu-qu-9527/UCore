@@ -26,7 +26,7 @@ QEMU 加载 `build/kernel.elf`，把内核镜像的最低加载地址交给 Open
 
 ```bash
 ./build.sh
-./run.sh
+./run.sh --kernel
 ```
 
 在 Windows 上从仓库根目录运行对应的 PowerShell 命令。

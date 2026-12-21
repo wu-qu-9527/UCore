@@ -2,6 +2,10 @@
 set -euo pipefail
 
 CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+if [[ ${1:-} != --kernel ]]; then
+    exec ./shell.sh "$@"
+fi
+shift
 source ./env.sh
 
 if [[ ! -f build/kernel.elf ]]; then

@@ -249,7 +249,7 @@
 
 **验收目标**　用独立的交互镜像启动用户态 Shell。在终端输入程序名，Shell 创建子进程，从 UCFS 装载并运行 ELF，等待子进程退出后重新显示提示符。输入错误命令或运行故障程序后仍能继续操作。输入 `exit` 后正常回收资源并关机。
 
-**运行方式**　Linux 下运行 [`./shell.sh`](../../shell.sh)，在 `ucore> ` 提示符下输入 `hello`、`save`、`show` 或 `exit`。默认内核仍无用户任务，运行 [`./tests/shell.sh`](../../tests/shell.sh) 会单独创建测试镜像。详见[交互环境说明](../knowledge/14-shell.md)。
+**运行方式**　Linux 下运行 [`./run.sh`](../../run.sh)，在 `ucore> ` 提示符下输入 `hello`、`save`、`show` 或 `exit`。`./run.sh --kernel` 可启动无用户任务的内核，运行 [`./tests/shell.sh`](../../tests/shell.sh) 会单独创建测试镜像。详见[交互环境说明](../knowledge/14-shell.md)。
 
 | 里程碑 | 交付结果 | 主要依赖 |
 | --- | --- | --- |

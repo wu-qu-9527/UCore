@@ -2,7 +2,9 @@
 
 ## 在 Linux 上运行
 
-在仓库根目录运行 [`./shell.sh`](../../shell.sh)。脚本构建独立内核 `build/shell.elf`，首次运行会新建 `build/shell.raw`。默认的 `./build.sh` 和 `./run.sh` 仍使用没有初始用户任务的内核。
+在仓库根目录运行 [`./run.sh`](../../run.sh)。脚本构建独立内核 `build/shell.elf`，首次运行会新建 `build/shell.raw`。看到 `ucore> ` 后可输入命令。原来的 `./shell.sh` 入口仍可使用。
+
+可追加 QEMU 参数，例如 `./run.sh -m 256`。要运行没有初始用户任务的内核，先执行 `./build.sh`，再执行 `./run.sh --kernel`。
 
 | 输入 | 行为 |
 | --- | --- |
@@ -12,7 +14,7 @@
 | `show` | 读出上一次保存的笔记 |
 | `exit` | 结束 Shell，内核回收任务、复位设备并关机 |
 
-试着执行 `save`，输入 `hello disk`，然后执行 `exit`。再次运行 `./shell.sh` 并输入 `show`，应看到 `hello disk`。笔记按字节计长，最多 127 字节。保存时写入固定大小的记录，首字节是长度，余下 128 字节是以零结尾的文本和填充。覆盖短文本时不会显示旧后缀。
+试着执行 `save`，输入 `hello disk`，然后执行 `exit`。再次运行 `./run.sh` 并输入 `show`，应看到 `hello disk`。笔记按字节计长，最多 127 字节。保存时写入固定大小的记录，首字节是长度，余下 128 字节是以零结尾的文本和填充。覆盖短文本时不会显示旧后缀。
 
 脚本保留已有镜像。重新编译程序不会自动替换镜像中的文件。需要测试新程序时，指定一个尚不存在的新文件名。
 
@@ -20,10 +22,10 @@
 ./build.sh build/disk/hello build/disk/save build/disk/show
 cc -std=c11 -Wall -Wextra -O2 tools/mkfs.c -o build/mkfs
 python3 tools/image.py build/new.raw hello=build/disk/hello save=build/disk/save show=build/disk/show
-./shell.sh build/new.raw
+./run.sh build/new.raw
 ```
 
-显式指定的镜像将以可写方式挂载。用 `./shell.sh --no-disk` 可单独测试内建命令。当前每行只接受一个命令名，支持 ASCII 字母、数字、点、下划线和连字符，最长 31 字节。行编辑按字节处理退格。首版不解析参数、管道、重定向或后台任务。
+显式指定的镜像将以可写方式挂载。用 `./run.sh --no-disk` 可单独测试内建命令。当前每行只接受一个命令名，支持 ASCII 字母、数字、点、下划线和连字符，最长 31 字节。行编辑按字节处理退格。首版不解析参数、管道、重定向或后台任务。
 
 ## 输入如何到达前台程序
 

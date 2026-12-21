@@ -146,7 +146,7 @@ if (!sv39_map(root, va, page, PTE_USER | PTE_READ | PTE_WRITE)) {
 ./build.sh
 riscv64-unknown-elf-readelf -lW build/kernel.elf
 riscv64-unknown-elf-readelf -sW build/kernel.elf | grep -E '[[:space:]](_start|__stack_top)$'
-./run.sh -d cpu -dfilter '0x80200000+0x10000' -D build/sv39-boot.log
+./run.sh --kernel -d cpu -dfilter '0x80200000+0x10000' -D build/sv39-boot.log
 awk '/^[[:space:]]*satp[[:space:]]/ && !seen[$0]++' build/sv39-boot.log
 ```
 
