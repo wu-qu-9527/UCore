@@ -19,12 +19,14 @@ with qemu("build/shell.elf", "build/shell-nodisk.log") as guest:
     assert b"ucore> " not in guest.expect(b"U-mode shell exited with status 0")
     guest.shutdown()
 PY
-./build.sh build/disk/hello build/disk/fault build/disk/status build/disk/ask build/disk/save build/disk/show
+./build.sh build/disk/hello build/disk/fault build/disk/status build/disk/ask \
+    build/disk/save build/disk/show build/disk/ls build/disk/pwd
 work=$(mktemp -d build/shell.XXXXXXXX)
 echo "Shell test directory: $work"
 cc -std=c11 -Wall -Wextra -O2 tools/mkfs.c -o "$work/mkfs"
 python3 tools/image.py --mkfs "$work/mkfs" "$work/disk.raw" hello=build/disk/hello \
-    fault=build/disk/fault status=build/disk/status ask=build/disk/ask save=build/disk/save show=build/disk/show
+    fault=build/disk/fault status=build/disk/status ask=build/disk/ask save=build/disk/save show=build/disk/show \
+    ls=build/disk/ls pwd=build/disk/pwd .hidden=build/disk/hello
 PYTHONPATH=tests python3 -B - "$work" <<'PY'
 from pathlib import Path
 from serial_session import qemu
@@ -32,8 +34,23 @@ import sys
 
 work = Path(sys.argv[1])
 prompt = b"ucore> "
+
+
+def check_directory(guest, note=False):
+    guest.send(b"pwd\n")
+    assert guest.expect(prompt).replace(b"\r", b"") == (
+        b"pwd\n/\nU-mode pwd exited with status 0\nucore> ")
+    guest.send(b"ls\n")
+    names = b"hello\nfault\nstatus\nask\nsave\nshow\nls\npwd\n"
+    if note:
+        names += b"note\n"
+    assert guest.expect(prompt).replace(b"\r", b"") == (
+        b"ls\n" + names + b"U-mode ls exited with status 0\nucore> ")
+
+
 with qemu("build/shell.elf", work / "commands.log", work / "disk.raw") as guest:
     guest.expect(prompt)
+    check_directory(guest)
     guest.send(b"help\n")
     assert guest.expect(prompt).replace(b"\r", b"") == b"help\nhelp  exit  <program>\nucore> "
     for command, output in [(b"missing", b"cannot execute: missing"), (b"fault", b"exit status 139"),
@@ -63,6 +80,7 @@ with qemu("build/shell.elf", work / "commands.log", work / "disk.raw") as guest:
 before = (work / "disk.raw").read_bytes()
 with qemu("build/shell.elf", work / "readonly.log", work / "disk.raw", True) as guest:
     guest.expect(prompt)
+    check_directory(guest, note=True)
     guest.send(b"show\n")
     assert b"\nshort\n" in guest.expect(prompt).replace(b"\r", b"")
     guest.send(b"save\n")
@@ -74,4 +92,4 @@ with qemu("build/shell.elf", work / "readonly.log", work / "disk.raw", True) as 
     guest.shutdown()
 assert (work / "disk.raw").read_bytes() == before
 PY
-echo "Shell passed: foreground commands, CRLF handoff, error recovery and read-only restart."
+echo "Shell passed: ls, pwd, foreground commands, CRLF handoff, error recovery and read-only restart."

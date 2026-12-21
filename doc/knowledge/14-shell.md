@@ -9,6 +9,8 @@
 | 输入 | 行为 |
 | --- | --- |
 | `help` | 显示内建命令与外部程序的用法 |
+| [`pwd`](../../usr/pwd.c) | 调用 getcwd 显示工作目录，当前为 `/` |
+| [`ls`](../../usr/ls.c) | 调用 getdents64 分批读取当前目录，按目录顺序每行显示一个文件名，跳过以点开头的条目 |
 | `hello` | 从 UCFS 装载并运行问候程序 |
 | `save` | 在 `note> ` 后输入一行文字，写入根目录文件 `note` |
 | `show` | 读出上一次保存的笔记 |
@@ -16,12 +18,13 @@
 
 试着执行 `save`，输入 `hello disk`，然后执行 `exit`。再次运行 `./run.sh` 并输入 `show`，应看到 `hello disk`。笔记按字节计长，最多 127 字节。保存时写入固定大小的记录，首字节是长度，余下 128 字节是以零结尾的文本和填充。覆盖短文本时不会显示旧后缀。
 
-脚本保留已有镜像。重新编译程序不会自动替换镜像中的文件。需要测试新程序时，指定一个尚不存在的新文件名。
+`ls` 和 `pwd` 都是 UCFS 上的外部程序。脚本保留已有镜像。重新编译程序不会自动替换镜像中的文件。需要测试新程序时，指定一个尚不存在的新文件名。
 
 ```bash
-./build.sh build/disk/hello build/disk/save build/disk/show
+./build.sh build/disk/hello build/disk/save build/disk/show build/disk/ls build/disk/pwd
 cc -std=c11 -Wall -Wextra -O2 tools/mkfs.c -o build/mkfs
-python3 tools/image.py build/new.raw hello=build/disk/hello save=build/disk/save show=build/disk/show
+python3 tools/image.py build/new.raw hello=build/disk/hello save=build/disk/save show=build/disk/show \
+    ls=build/disk/ls pwd=build/disk/pwd
 ./run.sh build/new.raw
 ```
 

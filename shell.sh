@@ -19,9 +19,10 @@ else
         image=$1
         shift
     elif [[ ! -e $image ]]; then
-        ./build.sh build/disk/hello build/disk/save build/disk/show
+        ./build.sh build/disk/hello build/disk/save build/disk/show build/disk/ls build/disk/pwd
         cc -std=c11 -Wall -Wextra -O2 tools/mkfs.c -o build/mkfs
-        python3 tools/image.py "$image" hello=build/disk/hello save=build/disk/save show=build/disk/show
+        python3 tools/image.py "$image" hello=build/disk/hello save=build/disk/save show=build/disk/show \
+            ls=build/disk/ls pwd=build/disk/pwd
     fi
     [[ -f $image ]] || { echo "Missing image: $image" >&2; exit 1; }
     disk=(-global virtio-mmio.force-legacy=false

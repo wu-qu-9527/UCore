@@ -179,6 +179,8 @@ def disk_app(name, source=None):
 
 
 disk_app("hello")
+disk_app("ls")
+disk_app("pwd")
 single_app("disk_exec", "tests/disk_exec.c")
 disk_app("check", "tests/check_exec.c")
 single_app("disk_process", "tests/disk_process.c")
