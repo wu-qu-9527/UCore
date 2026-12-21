@@ -37,6 +37,8 @@ reject() {
     if python3 tools/image.py "$work/bad.raw" "$@" 2>/dev/null; then exit 1; fi
     test ! -e "$work/bad.raw"
 }
+reject .="$work/text"
+reject ..="$work/text"
 reject a="$work/large"
 reject x="$work/text" x="$work/text"
 reject --blocks 5 x=build/disk/hello

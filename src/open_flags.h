@@ -9,6 +9,7 @@ enum {
     O_RDWR = 2,
     O_ACCMODE = 3,
     O_CREAT = 0100,
+    O_DIRECTORY = 00200000,
     O_EXCL = 0200,
 };
 

@@ -19,7 +19,12 @@ struct ucfs {
 /* 仅读取和验证磁盘，不格式化或修复损坏的镜像。 */
 bool ucfs_mount(struct ucfs *fs, struct block_device disk);
 bool ucfs_writable(const struct ucfs *fs);
+bool ucfs_is_root(const char *name);
 long ucfs_size(const struct ucfs *fs, const char *name);
+
+/* 从 slot 开始跳过空槽，返回下一项的名字和 inode，并将 slot 移至其后。
+ * 名字指向挂载点的目录缓存，目录末尾返回 NULL。 */
+const char *ucfs_next_entry(const struct ucfs *fs, size_t *slot, uint32_t *inode);
 
 /* 返回实际读取字节数，EOF 返回 0。名称无效、文件不存在或 I/O 失败返回 -1。 */
 long ucfs_read(struct ucfs *fs, const char *name, size_t offset, void *data, size_t size);

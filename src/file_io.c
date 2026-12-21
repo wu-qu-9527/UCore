@@ -1,3 +1,4 @@
+#include "align.h"
 #include "console.h"
 #include "syscall_abi.h"
 #include "memory.h"
@@ -46,6 +47,19 @@ struct ucfs *root_fs(void)
     return &root;
 }
 
+long sys_getcwd(uintptr_t address, size_t size)
+{
+    /* UCFS v1 只有根目录，所有进程的工作目录都是 /。 */
+    static const char cwd[] = "/";
+    if (size < sizeof(cwd)) {
+        return -ERANGE;
+    }
+    if (!copy_to_user(task_current_space(), address, cwd, sizeof(cwd))) {
+        return -EFAULT;
+    }
+    return sizeof(cwd);
+}
+
 long sys_openat(int dirfd, uintptr_t address, unsigned long flags, unsigned int mode)
 {
     /* UCFS v1 只有根目录，没有权限字段。mode 占用 Linux 约定的第 4 个参数。 */
@@ -53,8 +67,11 @@ long sys_openat(int dirfd, uintptr_t address, unsigned long flags, unsigned int 
     if (dirfd != AT_FDCWD) {
         return -EBADF;
     }
-    if ((flags & ~(unsigned long)(O_ACCMODE | O_CREAT | O_EXCL)) ||
+    if ((flags & ~(unsigned long)(O_ACCMODE | O_CREAT | O_EXCL | O_DIRECTORY)) ||
         (flags & O_ACCMODE) == O_ACCMODE) {
+        return -EINVAL;
+    }
+    if ((flags & O_DIRECTORY) && (flags & O_CREAT)) {
         return -EINVAL;
     }
     char name[NAME_SIZE];
@@ -66,6 +83,16 @@ long sys_openat(int dirfd, uintptr_t address, unsigned long flags, unsigned int 
     if (!fs->mounted) {
         return -ENOENT;
     }
+    if (ucfs_is_root(name)) {
+        if ((flags & O_CREAT) && (flags & O_EXCL)) {
+            return -EEXIST;
+        }
+        if (flags & (O_ACCMODE | O_CREAT)) {
+            return -EISDIR;
+        }
+        int fd = fd_allocate(task_files(), DIRECTORY, FD_READ);
+        return fd < 0 ? -EMFILE : fd;
+    }
     static const unsigned int access[] = {FD_READ, FD_WRITE, FD_READ | FD_WRITE};
     unsigned int rights = access[flags & O_ACCMODE];
     bool exists = ucfs_size(fs, name) >= 0;
@@ -74,6 +101,9 @@ long sys_openat(int dirfd, uintptr_t address, unsigned long flags, unsigned int 
     }
     if (!exists && !(flags & O_CREAT)) {
         return -ENOENT;
+    }
+    if (flags & O_DIRECTORY) {
+        return -ENOTDIR;
     }
     if (((rights & FD_WRITE) || !exists) && !ucfs_writable(fs)) {
         return -EROFS;
@@ -91,6 +121,68 @@ long sys_openat(int dirfd, uintptr_t address, unsigned long flags, unsigned int 
     }
     memcpy(fd_get(files, fd)->name, name, strlen(name) + 1);
     return fd;
+}
+
+/* 前两个位置是虚拟的 . 和 ..，后续位置对应 UCFS 目录槽号加 2。
+ * 磁盘 inode 为 1～INODE_COUNT，根目录使用独立的编号。 */
+static const char *next_entry(size_t *position, struct linux_dirent64 *entry)
+{
+    if (*position < 2) {
+        entry->d_type = DT_DIR;
+        entry->d_ino = INODE_COUNT + 1;
+        ++*position;
+        return *position == 1 ? "." : "..";
+    }
+
+    size_t slot = *position - 2;
+    uint32_t inode;
+    const char *name = ucfs_next_entry(root_fs(), &slot, &inode);
+    if (name) {
+        entry->d_type = DT_REG;
+        entry->d_ino = inode;
+        *position = slot + 2;
+    }
+    return name;
+}
+
+long sys_getdents64(long fd, uintptr_t address, size_t size)
+{
+    struct open_file *file = fd_get(task_files(), fd);
+    if (!file) {
+        return -EBADF;
+    }
+    if (file->kind != DIRECTORY) {
+        return -ENOTDIR;
+    }
+    if (!root_fs()->mounted) {
+        return -EIO;
+    }
+
+    size_t done = 0;
+    for (;;) {
+        /* 记录长度包含 NUL 和 8 字节对齐填充。清零填充，避免泄漏内核栈内容。 */
+        _Alignas(8) unsigned char record[sizeof(struct linux_dirent64) + NAME_SIZE] = {0};
+        struct linux_dirent64 *entry = (struct linux_dirent64 *)record;
+        size_t next = file->offset;
+        const char *name = next_entry(&next, entry);
+        if (!name) {
+            return done;
+        }
+        size_t length = strlen(name) + 1;
+        size_t bytes = align_up(offsetof(struct linux_dirent64, d_name) + length, 8);
+        if (bytes > size - done) {
+            return done ? (long)done : -EINVAL;
+        }
+        entry->d_reclen = bytes;
+        entry->d_off = next;
+        memcpy(entry->d_name, name, length);
+        if (!copy_to_user(task_current_space(), address + done, record, bytes)) {
+            return done ? (long)done : -EFAULT;
+        }
+        /* 整条记录交付成功后才推进共享偏移，失败的记录下次仍可读取。 */
+        file->offset = next;
+        done += bytes;
+    }
 }
 
 /* 常规文件 I/O 在单 hart 内核中同步执行，期间不切换任务。 */
@@ -159,6 +251,9 @@ long sys_read(long fd, uintptr_t address, size_t size)
 {
     struct open_file *file = fd_get(task_files(), fd);
     int error = check_io(file, FD_READ, address, size);
+    if (!error && file->kind == DIRECTORY) {
+        return -EISDIR;
+    }
     if (error || !size) {
         return error;
     }

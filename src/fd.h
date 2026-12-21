@@ -8,7 +8,7 @@
 #include "ucfs_format.h"
 
 enum { FD_LIMIT = 16, FD_READ = 1, FD_WRITE = 2 };
-enum file_kind { CONSOLE, REGULAR };
+enum file_kind { CONSOLE, REGULAR, DIRECTORY };
 
 /* fd 只属于一个进程。fork 后父子表项指向同一个对象，共享文件偏移。 */
 struct open_file {

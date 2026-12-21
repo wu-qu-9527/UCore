@@ -8,7 +8,9 @@ UCore 已实现的调用采用 [Linux 通用调用号](https://github.com/torval
 
 | 调用与编号 | UCore 行为 |
 | --- | --- |
-| openat 56、close 57、read 63、write 64 | 只支持 AT_FDCWD 和根目录下的单个文件名。支持三种访问模式和 O_CREAT、O_EXCL。UCFS 不保存权限位，忽略 mode |
+| getcwd 17 | 当前工作目录固定为根目录，写入 `/\0` 后返回 2 |
+| getdents64 61 | 按打开的目录对象分批返回变长记录，读完返回 0 |
+| openat 56、close 57、read 63、write 64 | 只支持 AT_FDCWD。可打开根目录及其下的单个文件名。支持三种访问模式和 O_CREAT、O_EXCL、O_DIRECTORY。UCFS 不保存权限位，忽略 mode |
 | exit 93、exit_group 94 | 每进程只有一个线程，两者都终止当前进程 |
 | nanosleep 101、sched_yield 124 | 睡眠时间由两个有符号 64 位整数表示，分别为秒和纳秒。当前没有信号打断睡眠 |
 | reboot 142 | 只支持使用约定魔数请求关机 |
@@ -24,6 +26,16 @@ UCore 已实现的调用采用 [Linux 通用调用号](https://github.com/torval
 `user_syscall6` 和补零的三参数入口 `user_syscall` 保留内核返回的负错误码。[用户库](../../usr/syscall.c) 中的 open、read、write 等封装将失败转换为 −1，并把正错误码写入 `user_errno`。只有调用失败时才读取它。
 
 `user_waitpid(pid, &status)` 通过 wait4 写回一个 32 位的 `int`。返回子 PID 后，先判断 `WIFEXITED(status)`，再用 `WEXITSTATUS(status)` 取退出码。例如退出码 7 对应状态值 0x0700。若 `WIFSIGNALED(status)` 成立，用 `WTERMSIG(status)` 取信号编号。内核将用户异常映射为信号编号供父进程读取，尚未实现信号处理器。[Linux 等待状态](https://man7.org/linux/man-pages/man2/wait.2.html)
+
+## 工作目录和目录遍历
+
+`user_getcwd(buf, size)` 返回包含结尾 NUL 的字节数。缓冲区不足时设置 `user_errno = ERANGE`，目标地址不可写时设置 `EFAULT`。UCFS 只有根目录，还没有 `chdir` 或每进程工作目录状态。
+
+用 `user_open(".", O_RDONLY | O_DIRECTORY)` 打开目录，`/` 和 `..` 也指向根目录。通过 `user_getdents64(fd, buf, size)` 读取一批 [linux_dirent64 记录](https://man7.org/linux/man-pages/man2/getdents.2.html)，最后调用 `user_close(fd)`。对普通文件调用 getdents64 会得到 `ENOTDIR`，对目录调用 read 会得到 `EISDIR`。
+
+每条记录的前 19 字节依次保存 inode 编号、目录续读位置、记录长度和类型，后面是以 NUL 结尾的文件名和填充。用户程序应使用 8 字节对齐的缓冲区，按 `d_reclen` 移动到下一条记录。例如 `.` 的长度为 24 字节，`created` 为 32 字节。不要用 `sizeof(struct linux_dirent64)` 或 `d_off` 计算下一条记录的地址。
+
+[内核](../../src/file_io.c) 先生成 `.` 和 `..`，再按 [UCFS](13-ucfs.md) 目录槽顺序跳过空槽。只有完整复制一条记录后，才会更新打开对象的偏移。第一条记录放不下时返回 `-EINVAL`，已有记录成功交付时返回已交付的字节数。独立打开的目录各自从头遍历，fork 继承的描述符共享位置。
 
 ## 验证与迁移
 

@@ -15,6 +15,9 @@ static inline long user_syscall(unsigned long number, unsigned long a0, unsigned
 }
 
 extern int user_errno;
+/* getcwd 返回含结尾 NUL 的长度。getdents64 返回完整记录的总字节数，目录末尾返回 0。 */
+long user_getcwd(char *buffer, size_t size);
+long user_getdents64(long fd, void *buffer, size_t size);
 long user_openat(long dirfd, const char *name, unsigned long flags, unsigned int mode);
 long user_nanosleep(const struct user_timespec *request, struct user_timespec *remaining);
 long user_wait4(long pid, int *status, int options, void *usage);

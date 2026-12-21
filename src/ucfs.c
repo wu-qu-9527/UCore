@@ -50,9 +50,15 @@ static bool valid_counts(const struct ucfs *fs)
            free_inodes == get_u32(fs->super + SB_FREE_INODES);
 }
 
+bool ucfs_is_root(const char *name)
+{
+    return (name[0] == '/' && !name[1]) ||
+           (name[0] == '.' && (!name[1] || (name[1] == '.' && !name[2])));
+}
+
 static bool valid_name(const char *name)
 {
-    if (!name || !name[0]) {
+    if (!name || !name[0] || ucfs_is_root(name)) {
         return false;
     }
     for (size_t i = 0; i < NAME_SIZE; ++i) {
@@ -66,13 +72,27 @@ static bool valid_name(const char *name)
     return false;
 }
 
+const char *ucfs_next_entry(const struct ucfs *fs, size_t *slot, uint32_t *inode)
+{
+    while (*slot < INODE_COUNT) {
+        const unsigned char *entry = fs->root + *slot * RECORD_SIZE;
+        ++*slot;
+        *inode = get_u32(entry + ENTRY_INODE);
+        if (*inode) {
+            return (const char *)entry + ENTRY_NAME;
+        }
+    }
+    return NULL;
+}
+
 /* 目录项在挂载时已检查，0 号 inode 保留作未找到标记。 */
 static uint32_t lookup(const struct ucfs *fs, const char *name)
 {
-    for (size_t i = 0; i < INODE_COUNT; ++i) {
-        const unsigned char *entry = fs->root + i * RECORD_SIZE;
-        uint32_t number = get_u32(entry + ENTRY_INODE);
-        if (number && !memcmp(entry + ENTRY_NAME, name, strlen(name) + 1)) {
+    size_t slot = 0;
+    uint32_t number;
+    const char *entry;
+    while ((entry = ucfs_next_entry(fs, &slot, &number))) {
+        if (!memcmp(entry, name, strlen(name) + 1)) {
             return number;
         }
     }

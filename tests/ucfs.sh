@@ -37,7 +37,7 @@ raw[4096] |= (1 << 4) | (1 << 7)
 struct.pack_into("<IIII", raw, 8192, 1, 4100, 7, 4)
 struct.pack_into("<I", raw, 8192 + 64, 1)
 struct.pack_into("<I32s", raw, 12288, 1, b"sample")
-struct.pack_into("<I32s", raw, 12288 + 64, 2, b"empty")
+struct.pack_into("<I32s", raw, 12288 + 63 * 64, 2, b"empty")
 raw[7*4096:8*4096] = bytes(range(256)) * 16
 raw[4*4096:4*4096+4] = b"tail"
 Path(sys.argv[2]).write_bytes(raw)

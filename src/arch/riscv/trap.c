@@ -94,6 +94,10 @@ static long dispatch_syscall(struct trap_frame *frame)
         return sys_reboot(frame->a0, frame->a1, frame->a2);
     case USER_SYS_BRK:
         return address_space_brk(task_current_space(), frame->a0);
+    case USER_SYS_GETCWD:
+        return sys_getcwd(frame->a0, (unsigned int)frame->a1);
+    case USER_SYS_GETDENTS64:
+        return sys_getdents64((int)frame->a0, frame->a1, (unsigned int)frame->a2);
     case USER_SYS_OPENAT:
         return sys_openat((int)frame->a0, frame->a1, frame->a2, frame->a3);
     case USER_SYS_CLOSE:

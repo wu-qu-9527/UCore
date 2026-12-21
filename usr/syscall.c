@@ -94,6 +94,16 @@ long user_close(long fd)
     return result(user_syscall(USER_SYS_CLOSE, fd, 0, 0));
 }
 
+long user_getcwd(char *buffer, size_t size)
+{
+    return result(user_syscall(USER_SYS_GETCWD, (uintptr_t)buffer, size, 0));
+}
+
+long user_getdents64(long fd, void *buffer, size_t size)
+{
+    return result(user_syscall(USER_SYS_GETDENTS64, fd, (uintptr_t)buffer, size));
+}
+
 long user_openat(long dirfd, const char *name, unsigned long flags, unsigned int mode)
 {
     return result(user_syscall6(USER_SYS_OPENAT, dirfd, (uintptr_t)name, flags, mode, 0, 0));

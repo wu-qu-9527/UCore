@@ -91,11 +91,12 @@ int copy_user_name(const struct address_space *space, char name[NAME_SIZE], uint
         if (source > UINTPTR_MAX - i || !copy_from_user(space, &name[i], source + i, 1)) {
             return -EFAULT;
         }
-        if (name[i] == '/') {
-            return -ENOENT;
-        }
         if (!name[i]) {
             return i ? 0 : -ENOENT;
+        }
+        /* 单独的 / 表示根目录，其他名称不能带斜杠。 */
+        if (i > 0 && (name[0] == '/' || name[i] == '/')) {
+            return -ENOENT;
         }
     }
     return -ENAMETOOLONG;

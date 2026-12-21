@@ -60,6 +60,11 @@ int main(int argc, char **argv)
     if (argc == 3) {
         assert(ucfs_size(&fs, "sample") == 4100 && ucfs_size(&fs, "empty") == 0);
         assert(!ucfs_writable(&fs) && ucfs_size(&fs, "missing") == -1);
+        size_t slot = 0;
+        uint32_t inode;
+        assert(!strcmp(ucfs_next_entry(&fs, &slot, &inode), "sample") && inode == 1);
+        assert(!strcmp(ucfs_next_entry(&fs, &slot, &inode), "empty") && inode == 2);
+        assert(slot == INODE_COUNT && !ucfs_next_entry(&fs, &slot, &inode));
         unsigned char out[16];
         assert(ucfs_read(&fs, "empty", 0, out, sizeof(out)) == 0);
         assert(ucfs_read(&fs, "missing", 0, out, sizeof(out)) == -1);
@@ -72,6 +77,8 @@ int main(int argc, char **argv)
         assert(ucfs_read(&fs, "sample", 0, out, 1) == -1);
         fail_read = UINT64_MAX;
         corrupt_field(12288, 65);
+        corrupt_field(12288 + ENTRY_NAME, '.');
+        corrupt_field(12288 + ENTRY_NAME, 0x2e2e);
         corrupt_field(8192 + INODE_DIRECT, ROOT_BLOCK);
         corrupt_field(8192 + INODE_DIRECT, 2048);
         corrupt_field(8192 + INODE_DIRECT, 4);

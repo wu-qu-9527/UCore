@@ -9,6 +9,17 @@ struct user_timespec {
     int64_t tv_nsec;
 };
 
+enum { DT_DIR = 4, DT_REG = 8 };
+
+/* 按 d_reclen 前进到下一条记录。d_off 是目录续读位置，不是缓冲区偏移。 */
+struct linux_dirent64 {
+    uint64_t d_ino;
+    int64_t d_off;
+    uint16_t d_reclen;
+    uint8_t d_type;
+    char d_name[];
+};
+
 enum {
     SIGILL = 4,
     SIGTRAP = 5,
@@ -37,11 +48,14 @@ enum {
     ENOMEM = 12,
     EFAULT = 14,
     EEXIST = 17,
+    ENOTDIR = 20,
+    EISDIR = 21,
     EINVAL = 22,
     EMFILE = 24,
     EFBIG = 27,
     ENOSPC = 28,
     EROFS = 30,
+    ERANGE = 34,
     ENAMETOOLONG = 36,
     ENOSYS = 38,
 };

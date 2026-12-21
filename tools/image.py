@@ -17,7 +17,7 @@ def make_image(mkfs, target, blocks, entries):
     for index, entry in enumerate(entries):
         name, sep, source = entry.partition("=")
         name = name.encode()
-        if not sep or not 1 <= len(name) <= 31 or b"/" in name or name in names:
+        if not sep or not 1 <= len(name) <= 31 or b"/" in name or name in (b".", b"..") or name in names:
             raise ValueError(f"invalid or duplicate entry: {entry}")
         names.add(name)
         if index >= 64:

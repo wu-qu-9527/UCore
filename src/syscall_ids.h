@@ -3,8 +3,10 @@
 
 /* Linux RV64。a7 为调用号，a0～a5 为参数，a0 返回结果或负 errno。 */
 enum {
+    USER_SYS_GETCWD = 17,
     USER_SYS_OPENAT = 56,
     USER_SYS_CLOSE = 57,
+    USER_SYS_GETDENTS64 = 61,
     USER_SYS_READ = 63,
     USER_SYS_WRITE = 64,
     USER_SYS_EXIT = 93,
