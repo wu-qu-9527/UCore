@@ -159,10 +159,10 @@
 
 #### 8.15 新增磁盘验证程序与交互开关
 
-- [ ] 新增零参数磁盘程序（控制 strip 后体积 < 32 KiB）：
+- [x] 新增零参数磁盘程序（控制 strip 后体积 < 32 KiB）：
   - `ping`：向默认网关 `10.0.2.2` 发送若干个 ICMP Echo Request，校验 Reply 的 id/seq/payload 并打印 RTT 或超时。
   - `udp_echo` / `udp_probe`：向指定测试地址与端口发送 UDP 数据报并校验回包（支持从标准输入读取简化目标或使用测试默认端口）。
-- [ ] 在 [shell.sh](../../shell.sh) / [run.sh](../../run.sh) 中增加可选 `--net` 参数（默认保持无网卡或明确提示），记录用法到 `doc/knowledge/` 新文章（建议 `16-virtio-net-and-udp.md`）。
+- [x] 在 [shell.sh](../../shell.sh) / [run.sh](../../run.sh) 中增加可选 `--net` 参数（默认保持无网卡或明确提示），记录用法到 `doc/knowledge/` 新文章（建议 `16-virtio-net-and-udp.md`）。
 - **验收**　从 Shell 执行 `ping` 与 UDP 程序后能正常返回 `ucore> ` 提示符，输入 `exit` 后正常复位网卡并关机。
 
 #### 8.16 端到端自动化回归
