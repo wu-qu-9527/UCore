@@ -130,6 +130,20 @@ static void check_directory(void)
     }
 }
 
+static void check_sockets_absent(void)
+{
+    /* No NIC attached: socket() fails with -ENETDOWN, bad args return exact errnos. */
+    if (user_syscall(198, 99, 2, 17) != -97 ||
+        user_syscall(198, 2, 1, 6) != -93 ||
+        user_syscall(198, 2, 2, 6) != -93 ||
+        user_syscall(198, 2, 2, 17) != -100 ||
+        user_syscall(198, 2, 2, 1) != -100 ||
+        user_syscall(200, 1, 0, 0) != -88 ||
+        user_syscall(208, -1, 1, 20) != -9) {
+        user_exit(40);
+    }
+}
+
 void user_main(void)
 {
     for (unsigned int id = 0; id <= 5; ++id) {
@@ -148,6 +162,7 @@ void user_main(void)
     check_processes();
     check_cwd();
     check_directory();
+    check_sockets_absent();
     if (user_close(1) || user_putchar('!') != -1 || user_errno != EBADF) {
         user_exit(3);
     }
