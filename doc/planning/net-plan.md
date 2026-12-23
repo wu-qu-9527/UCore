@@ -98,8 +98,8 @@
 
 #### 8.6 Ethernet II 与静态配置
 
-- [ ] 实现 `src/net/eth.c`：解析与构造 14 字节以太网头，过滤目的 MAC（仅接受本机单播与广播），按 EtherType 分发 `ARP (0x0806)` 与 `IPv4 (0x0800)`。
-- [ ] 实现静态配置接口 `net_configure(ip, mask, gateway)`，默认值为 `10.0.2.15/24`、`gw 10.0.2.2`。
+- [x] 实现 `src/net/eth.c`：解析与构造 14 字节以太网头，过滤目的 MAC（仅接受本机单播与广播），按 EtherType 分发 `ARP (0x0806)` 与 `IPv4 (0x0800)`。
+- [x] 实现静态配置接口 `net_configure(ip, mask, gateway)`，默认值为 `10.0.2.15/24`、`gw 10.0.2.2`。
 - **验收**　宿主机测试覆盖短帧（< 14 字节）、超长帧（> 1514 字节）、无关单播 MAC、未知 EtherType。
 
 #### 8.7 ARP 解析与缓存
