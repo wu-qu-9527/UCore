@@ -154,7 +154,7 @@
 
 #### 8.14 用户库 socket 封装
 
-- [ ] 在 [usr/syscall.h](../../usr/syscall.h) / [usr/syscall.c](../../usr/syscall.c) 中增加 `user_socket`、`user_bind`、`user_sendto`、`user_recvfrom`、`user_setsockopt` 及 `struct user_sockaddr_in`、`htons`/`htonl`/`ntohs`/`ntohl` 等最小辅助。
+- [x] 在 [usr/syscall.h](../../usr/syscall.h) / [usr/syscall.c](../../usr/syscall.c) 中增加 `user_socket`、`user_bind`、`user_sendto`、`user_recvfrom`、`user_setsockopt` 及 `struct user_sockaddr_in`、`htons`/`htonl`/`ntohs`/`ntohl` 等最小辅助。
 - **验收**　对齐 [Linux RV64 ABI](../knowledge/15-linux-syscall-abi.md) 错误码约定：失败返回 `-1` 并设置 `user_errno`。
 
 #### 8.15 新增磁盘验证程序与交互开关

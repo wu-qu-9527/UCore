@@ -58,4 +58,41 @@ void user_yield(void);
 /* Request system shutdown. Return a negative error if firmware returns. */
 long user_shutdown(void);
 
+/* Network byte-order helpers for sockaddr_in (RV64 is little-endian). */
+static inline uint16_t user_htons(uint16_t value)
+{
+    return (uint16_t)((value >> 8) | (value << 8));
+}
+
+static inline uint16_t user_ntohs(uint16_t value)
+{
+    return user_htons(value);
+}
+
+static inline uint32_t user_htonl(uint32_t value)
+{
+    return ((value & 0x000000ffu) << 24) |
+           ((value & 0x0000ff00u) << 8) |
+           ((value & 0x00ff0000u) >> 8) |
+           ((value & 0xff000000u) >> 24);
+}
+
+static inline uint32_t user_ntohl(uint32_t value)
+{
+    return user_htonl(value);
+}
+
+static inline uint32_t user_ipv4(uint8_t a, uint8_t b, uint8_t c, uint8_t d)
+{
+    return (uint32_t)a | ((uint32_t)b << 8) | ((uint32_t)c << 16) | ((uint32_t)d << 24);
+}
+
+long user_socket(int domain, int type, int protocol);
+long user_bind(long fd, const struct user_sockaddr_in *addr, unsigned int addrlen);
+long user_sendto(long fd, const void *buffer, size_t length, unsigned int flags,
+                 const struct user_sockaddr_in *dest, unsigned int addrlen);
+long user_recvfrom(long fd, void *buffer, size_t length, unsigned int flags,
+                   struct user_sockaddr_in *src, unsigned int *addrlen);
+long user_setsockopt(long fd, int level, int optname, const void *optval, unsigned int optlen);
+
 #endif

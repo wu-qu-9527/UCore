@@ -118,3 +118,34 @@ long user_read(long fd, void *buffer, size_t size)
 {
     return result(user_syscall(USER_SYS_READ, fd, (uintptr_t)buffer, size));
 }
+
+long user_socket(int domain, int type, int protocol)
+{
+    return result(user_syscall(USER_SYS_SOCKET, (unsigned long)domain,
+                               (unsigned long)type, (unsigned long)protocol));
+}
+
+long user_bind(long fd, const struct user_sockaddr_in *addr, unsigned int addrlen)
+{
+    return result(user_syscall(USER_SYS_BIND, (unsigned long)fd, (uintptr_t)addr, addrlen));
+}
+
+long user_sendto(long fd, const void *buffer, size_t length, unsigned int flags,
+                 const struct user_sockaddr_in *dest, unsigned int addrlen)
+{
+    return result(user_syscall6(USER_SYS_SENDTO, (unsigned long)fd, (uintptr_t)buffer,
+                                length, flags, (uintptr_t)dest, addrlen));
+}
+
+long user_recvfrom(long fd, void *buffer, size_t length, unsigned int flags,
+                   struct user_sockaddr_in *src, unsigned int *addrlen)
+{
+    return result(user_syscall6(USER_SYS_RECVFROM, (unsigned long)fd, (uintptr_t)buffer,
+                                length, flags, (uintptr_t)src, (uintptr_t)addrlen));
+}
+
+long user_setsockopt(long fd, int level, int optname, const void *optval, unsigned int optlen)
+{
+    return result(user_syscall6(USER_SYS_SETSOCKOPT, (unsigned long)fd, (unsigned long)level,
+                                (unsigned long)optname, (uintptr_t)optval, optlen, 0));
+}
