@@ -24,5 +24,6 @@ long task_nanosleep(uintptr_t request);
 /* Suspend the current user task in its trap handler and return when rescheduled. */
 void task_yield(void);
 void task_wait_input(void);
+void task_wait_net(uint64_t deadline);
 
 #endif

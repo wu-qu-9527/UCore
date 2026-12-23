@@ -10,6 +10,7 @@
 #include "file_io.h"
 #include "console.h"
 #include "kmalloc.h"
+#include "net/net.h"
 #include "kprintf.h"
 #include "list.h"
 #include "memory.h"
@@ -28,6 +29,7 @@ enum task_state {
     TASK_SLEEPING,
     TASK_WAITING,
     TASK_INPUT,
+    TASK_NET,
     TASK_EXITED,
 };
 
@@ -57,6 +59,7 @@ struct task {
 static LIST_HEAD(ready);
 static LIST_HEAD(sleeping);
 static LIST_HEAD(readers);
+static LIST_HEAD(net_waiters);
 /* 包含阻塞和已退出待回收的任务。进程表索引、PID、页表槽位互相独立。 */
 static struct task *tasks[USER_TASK_LIMIT];
 static unsigned long next_pid = 1;
@@ -100,6 +103,41 @@ void task_wait_input(void)
     task->state = TASK_INPUT;
     list_add_tail(&task->link, &readers);
     task_switch(&task->context, &manager_context);
+}
+
+void task_wait_net(uint64_t deadline)
+{
+    struct task *task = running_task;
+    task->wakeup = deadline;
+    task->state = TASK_NET;
+    list_add_tail(&task->link, &net_waiters);
+    task_switch(&task->context, &manager_context);
+}
+
+static uint64_t poll_net(uint64_t wakeup)
+{
+    if (!net_is_ready()) {
+        return wakeup;
+    }
+    uint64_t now = timer_now();
+    unsigned int handled = net_poll(now);
+
+    struct list_head *pos = net_waiters.next;
+    while (pos != &net_waiters) {
+        struct list_head *next = pos->next;
+        struct task *task = list_entry(pos, struct task, link);
+        if (handled > 0 || task->wakeup <= now || !net_is_ready()) {
+            list_del(&task->link);
+            task->state = TASK_READY;
+            list_add_tail(&task->link, &ready);
+        } else if (task->wakeup < wakeup) {
+            wakeup = task->wakeup;
+        }
+        pos = next;
+    }
+
+    uint64_t poll = now + QEMU_VIRT_TIMEBASE_HZ / 100;
+    return poll < wakeup ? poll : wakeup;
 }
 
 /* 只在有读者时轮询。无输入时把下一次检查并入睡眠和时间片的截止时间。 */
@@ -405,8 +443,9 @@ void task_manager_run(uintptr_t kernel_root)
         }
     }
 
-    while (!list_empty(&ready) || !list_empty(&sleeping) || !list_empty(&readers)) {
-        uint64_t wakeup = poll_input(wake_sleepers());
+    while (!list_empty(&ready) || !list_empty(&sleeping) ||
+           !list_empty(&readers) || !list_empty(&net_waiters)) {
+        uint64_t wakeup = poll_net(poll_input(wake_sleepers()));
         if (list_empty(&ready)) {
             if (timer_wait_until(wakeup) != 0) {
                 kprintf("Failed to wait for sleeping tasks\n");
@@ -454,6 +493,7 @@ cleanup:
     list_init(&ready);
     list_init(&sleeping);
     list_init(&readers);
+    list_init(&net_waiters);
     for (size_t i = 0; i < USER_TASK_LIMIT; ++i) {
         if (tasks[i] != NULL) {
             release_resources(tasks[i]);

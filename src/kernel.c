@@ -8,6 +8,7 @@
 #include "task.h"
 #include "virtio_mmio.h"
 #include "virtio_net.h"
+#include "net/net.h"
 #include "ucfs.h"
 #include "user_apps.h"
 #include "file_io.h"
@@ -126,6 +127,8 @@ static void init_net(const struct fdt_info *info, const struct memory_map *mmio)
         panic("Net raw probe failed");
     }
     kprintf("Net raw probe passed\n");
+#else
+    net_init(virtio_net_device());
 #endif
 }
 
@@ -197,6 +200,7 @@ void kernel_main(unsigned long hart_id, const void *dtb)
         panic("User task resources still allocated");
     }
     root_fs()->mounted = false;
+    net_shutdown();
     if (!virtio_net_stop()) {
         kprintf("VirtIO net reset timed out, queue pages retained\n");
     } else if (!virtio_mmio_stop_block()) {
