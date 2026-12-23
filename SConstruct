@@ -64,6 +64,7 @@ objects = [
     env.Object("build/net_checksum.o", "src/net/checksum.c"),
     env.Object("build/net_eth.o", "src/net/eth.c"),
     env.Object("build/net_arp.o", "src/net/arp.c"),
+    env.Object("build/net_ipv4.o", "src/net/ipv4.c"),
     env.Object("build/ucfs.o", "src/ucfs.c"),
     env.Object("build/ucfs_alloc.o", "src/ucfs_alloc.c"),
     env.Object("build/sv39.o", f"{riscv_dir}/sv39.c"),
