@@ -167,12 +167,12 @@
 
 #### 8.16 端到端自动化回归
 
-- [ ] 完成 `tests/net.sh`：
+- [x] 完成 `tests/net.sh`：
   1. 无网卡启动确认 `VirtIO net device absent` 且不崩溃。
   2. QEMU 对接 Python 帧对端验证：外部 ARP Request 应答、外部 ICMP Echo Request 应答（含 payload 核对与广播忽略）、UCore 主动 ICMP Echo Request/Reply、UDP 双向收发（含 0 字节、跨页、大包、校验和异常与 IP 分片丢弃）、接收超时返回 `-EAGAIN`。
   3. 验证任务异常退出、`fork` 后关闭、`close` 后再次绑定同端口、关机复位和页池页数完全恢复。
 - [ ] （可选）在 `-netdev user,hostfwd=udp::...` 下执行宿主机 UDP 互操作检查（标记为环境允许时运行，不阻塞离线测试）。
-- [ ] 补跑全部现有回归测试，确认零回退。
+- [x] 补跑全部现有回归测试，确认零回退。
 
 ## 明确暂不包含（后续范围）
 

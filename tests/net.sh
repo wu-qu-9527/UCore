@@ -96,4 +96,11 @@ text = out.decode(errors="replace").replace("\r", "")
 assert "Net raw probe passed\n" in text, text
 assert "Shutdown.\n" in text, text
 PY
-echo "Net environment passed: DTB dumped, disk+NIC coexist, raw frame wraparound, clean shutdown."
+
+echo "End-to-end Shell + ARP + ICMP + UDP test"
+./build.sh build/shell.elf build/disk/ping build/disk/udp_echo
+cc -std=c11 -Wall -Wextra -O2 tools/mkfs.c -o "$work/mkfs"
+python3 tools/image.py --mkfs "$work/mkfs" "$work/net-shell.raw" \
+    ping=build/disk/ping udp_echo=build/disk/udp_echo
+python3 tests/net_e2e.py "$qemu" "$UCORE_BIOS" build/shell.elf "$work/net-shell.raw" "$work"
+echo "Net environment passed: DTB dumped, disk+NIC coexist, raw frame wraparound, ARP/ICMP/UDP E2E, clean shutdown."

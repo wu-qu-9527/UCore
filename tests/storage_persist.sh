@@ -18,7 +18,7 @@ boot_disk() {
         -drive "if=none,id=disk0,format=raw,file=$image,readonly=$readonly" \
         -device virtio-blk-device,drive=disk0,bus=virtio-mmio-bus.0 > "$log"
     grep '^UCFS ' "$log"
-    tr -d '\r' < "$log" | tail -2 | diff -u <(printf 'Storage probe passed\nShutdown.\n') -
+    tr -d '\r' < "$log" | tail -3 | diff -u <(printf 'Storage probe passed\nVirtIO net device absent\nShutdown.\n') -
 }
 
 boot_disk write off
