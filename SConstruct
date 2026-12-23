@@ -68,6 +68,7 @@ objects = [
     env.Object("build/net_icmp.o", "src/net/icmp.c"),
     env.Object("build/net_udp.o", "src/net/udp.c"),
     env.Object("build/net.o", "src/net/net.c"),
+    env.Object("build/net_socket.o", "src/net_socket.c"),
     env.Object("build/ucfs.o", "src/ucfs.c"),
     env.Object("build/ucfs_alloc.o", "src/ucfs_alloc.c"),
     env.Object("build/sv39.o", f"{riscv_dir}/sv39.c"),

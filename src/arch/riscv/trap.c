@@ -6,6 +6,7 @@
 #include "../../user_memory.h"
 #include "../../task.h"
 #include "../../file_io.h"
+#include "../../net_socket.h"
 #include "sbi.h"
 #include "sv39.h"
 #include "timer.h"
@@ -108,6 +109,19 @@ static long dispatch_syscall(struct trap_frame *frame)
         return sys_read((int)frame->a0, frame->a1, frame->a2);
     case USER_SYS_WRITE:
         return sys_write((int)frame->a0, frame->a1, frame->a2);
+    case USER_SYS_SOCKET:
+        return sys_socket((int)frame->a0, (int)frame->a1, (int)frame->a2);
+    case USER_SYS_BIND:
+        return sys_bind((long)frame->a0, frame->a1, (unsigned int)frame->a2);
+    case USER_SYS_SENDTO:
+        return sys_sendto((long)frame->a0, frame->a1, frame->a2, (unsigned int)frame->a3,
+                          frame->a4, (unsigned int)frame->a5);
+    case USER_SYS_RECVFROM:
+        return sys_recvfrom((long)frame->a0, frame->a1, frame->a2, (unsigned int)frame->a3,
+                            frame->a4, frame->a5);
+    case USER_SYS_SETSOCKOPT:
+        return sys_setsockopt((long)frame->a0, (int)frame->a1, (int)frame->a2,
+                              frame->a3, (unsigned int)frame->a4);
     default:
         return -ENOSYS;
     }

@@ -254,6 +254,9 @@ long sys_read(long fd, uintptr_t address, size_t size)
     if (!error && file->kind == DIRECTORY) {
         return -EISDIR;
     }
+    if (!error && file->kind == SOCKET) {
+        return -EINVAL;
+    }
     if (error || !size) {
         return error;
     }
@@ -297,6 +300,9 @@ long sys_write(long fd, uintptr_t address, size_t size)
     }
     if (file->kind == CONSOLE) {
         return write_console(address, size);
+    }
+    if (file->kind == SOCKET) {
+        return -EINVAL;
     }
     return transfer_file(file, address, size, true);
 }

@@ -9,6 +9,29 @@ struct user_timespec {
     int64_t tv_nsec;
 };
 
+struct user_timeval {
+    int64_t tv_sec;
+    int64_t tv_usec;
+};
+
+/* Network byte order fields for sin_port and sin_addr. */
+struct user_sockaddr_in {
+    uint16_t sin_family;
+    uint16_t sin_port;
+    uint32_t sin_addr;
+    uint8_t sin_zero[8];
+};
+
+enum {
+    AF_INET = 2,
+    SOCK_DGRAM = 2,
+    NET_PROTO_ICMP = 1,
+    NET_PROTO_UDP = 17,
+    SOL_SOCKET = 1,
+    SO_RCVTIMEO = 20,
+    MSG_DONTWAIT = 0x40,
+};
+
 enum { DT_DIR = 4, DT_REG = 8 };
 
 /* 按 d_reclen 前进到下一条记录。d_off 是目录续读位置，不是缓冲区偏移。 */
@@ -58,6 +81,14 @@ enum {
     ERANGE = 34,
     ENAMETOOLONG = 36,
     ENOSYS = 38,
+    ENODEV = 19,
+    ENOTSOCK = 88,
+    EMSGSIZE = 90,
+    ENOPROTOOPT = 92,
+    EPROTONOSUPPORT = 93,
+    EAFNOSUPPORT = 97,
+    EADDRINUSE = 98,
+    ENETDOWN = 100,
 };
 
 #endif

@@ -45,6 +45,17 @@ enum {
     /* wait4(pid, status, options, NULL) 返回回收的子 PID，pid 为 -1 时等待任意子进程。
      * status 可为 NULL，否则写回 32 位编码状态。指定 WNOHANG 且子进程尚未退出时返回 0。 */
     USER_SYS_WAIT4 = 260,
+
+    /* socket(domain, type, protocol) 仅支持 AF_INET + SOCK_DGRAM (UDP / ICMP)。 */
+    USER_SYS_SOCKET = 198,
+    /* bind(fd, addr, addrlen) 绑定本地 IPv4 地址和端口。 */
+    USER_SYS_BIND = 200,
+    /* sendto(fd, buf, len, flags, dest_addr, addrlen) 发送数据报。 */
+    USER_SYS_SENDTO = 206,
+    /* recvfrom(fd, buf, len, flags, src_addr, addrlen) 接收数据报。 */
+    USER_SYS_RECVFROM = 207,
+    /* setsockopt(fd, level, optname, optval, optlen) 仅支持 SOL_SOCKET/SO_RCVTIMEO。 */
+    USER_SYS_SETSOCKOPT = 208,
 };
 
 /* UCore 私有调用 skip_lf(fd)，成功返回 0。行编辑器读到 CR 后设置此标记，

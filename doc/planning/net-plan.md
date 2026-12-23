@@ -135,13 +135,13 @@
 
 #### 8.12 实现 socket / bind / sendto / recvfrom / setsockopt
 
-- [ ] 在 [syscall_ids.h](../../src/syscall_ids.h)、[syscall_abi.h](../../src/syscall_abi.h) 与 [trap.c](../../src/arch/riscv/trap.c) 中按 Linux RV64 ABI 注册：
+- [x] 在 [syscall_ids.h](../../src/syscall_ids.h)、[syscall_abi.h](../../src/syscall_abi.h) 与 [trap.c](../../src/arch/riscv/trap.c) 中按 Linux RV64 ABI 注册：
   - `USER_SYS_SOCKET = 198`
   - `USER_SYS_BIND = 200`
   - `USER_SYS_SENDTO = 206`
   - `USER_SYS_RECVFROM = 207`
   - `USER_SYS_SETSOCKOPT = 208`（仅 `SO_RCVTIMEO`）
-- [ ] 所有用户指针参数（缓冲区、`sockaddr_in`、`socklen_t`、`timeval`）统一走 [user_memory.h](../../src/user_memory.h) 校验和复制，长度溢出或非法地址返回 `-EFAULT`，不支持的地址族/类型/标志返回对应 `-EAFNOSUPPORT` / `-EINVAL` / `-ENOSYS`。
+- [x] 所有用户指针参数（缓冲区、`sockaddr_in`、`socklen_t`、`timeval`）统一走 [user_memory.h](../../src/user_memory.h) 校验和复制，长度溢出或非法地址返回 `-EFAULT`，不支持的地址族/类型/标志返回对应 `-EAFNOSUPPORT` / `-EINVAL` / `-ENOSYS`。
 - **验收**　覆盖非法 fd、对非 socket 调用 socket syscall、只读用户缓冲区作为 `recvfrom` 输出、跨页数据报复制、未绑定的 `sendto` 自动分配临时端口、端口已被占用返回 `-EADDRINUSE`、`MSG_DONTWAIT` 无数据时立即返回 `-EAGAIN`。
 
 #### 8.13 核对资源边界与无网卡降级
