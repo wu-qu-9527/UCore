@@ -116,8 +116,8 @@
 
 #### 8.9 ICMP 与 UDP 协议核心
 
-- [ ] **ICMP**（`src/net/icmp.c`）：响应发往本机单播地址的 Echo Request（保持 id/seq/payload，重算校验和）；支持主动发送 Echo Request 并将匹配的 Echo Reply 放入对应等待槽（记录 RTT 与 TTL）；忽略发往广播地址的 Echo Request。
-- [ ] **UDP**（`src/net/udp.c`）：实现固定端点表（如 8～16 槽）、端口冲突检查与临时端口分配；RX 校验 `length >= 8`、与 IPv4 负载长度一致性及校验和（兼容 IPv4 中校验和为 0）；每端点维护有界接收队列，满时丢弃并计数；TX 计算校验和并将 `0x0000` 编码为 `0xFFFF`。
+- [x] **ICMP**（`src/net/icmp.c`）：响应发往本机单播地址的 Echo Request（保持 id/seq/payload，重算校验和）；支持主动发送 Echo Request 并将匹配的 Echo Reply 放入对应等待槽（记录 RTT 与 TTL）；忽略发往广播地址的 Echo Request。
+- [x] **UDP**（`src/net/udp.c`）：实现固定端点表（如 8～16 槽）、端口冲突检查与临时端口分配；RX 校验 `length >= 8`、与 IPv4 负载长度一致性及校验和（兼容 IPv4 中校验和为 0）；每端点维护有界接收队列，满时丢弃并计数；TX 计算校验和并将 `0x0000` 编码为 `0xFFFF`。
 - **验收**　宿主机模拟对端完整覆盖：ICMP Echo 双向往返、错误类型/校验和/广播拒绝；UDP 0 字节与最大负载（1472 字节）收发、校验和为 0 的 RX 包、TX 校验和为 0 改写为 `0xFFFF`、端口未绑定、队列满丢包、端口复用与关闭释放。
 
 ### C. 内核调度、描述符与系统调用

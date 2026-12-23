@@ -10,4 +10,6 @@ cc -std=c11 -Wall -Wextra -O2 tests/net_arp.c src/net/arp.c src/net/eth.c -o bui
 timeout 5 build/test-net_arp
 cc -std=c11 -Wall -Wextra -O2 tests/net_ipv4.c src/net/ipv4.c src/net/arp.c src/net/eth.c src/net/checksum.c -o build/test-net_ipv4
 timeout 5 build/test-net_ipv4
-echo "Net protocol tests passed: byteorder, checksum, Ethernet II, ARP, and IPv4."
+cc -std=c11 -Wall -Wextra -O2 tests/net_icmp_udp.c src/net/net.c src/net/icmp.c src/net/udp.c src/net/ipv4.c src/net/arp.c src/net/eth.c src/net/checksum.c -o build/test-net_icmp_udp
+timeout 5 build/test-net_icmp_udp
+echo "Net protocol tests passed: byteorder, checksum, Ethernet II, ARP, IPv4, ICMP, and UDP."
