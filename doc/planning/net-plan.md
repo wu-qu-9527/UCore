@@ -130,7 +130,7 @@
 
 #### 8.11 为 fd 表增加 SOCKET 类型
 
-- [ ] 扩展 [fd.h](../../src/fd.h) 中的 `enum file_kind`（增加 `SOCKET`）与关闭回调/句柄索引，确保 `fd_close()`、`fd_close_all()`、`fd_inherit()` 正确管理引用计数，最后一个引用关闭时释放对应 UDP/ICMP 端点及排队缓冲。
+- [x] 扩展 [fd.h](../../src/fd.h) 中的 `enum file_kind`（增加 `SOCKET`）与关闭回调/句柄索引，确保 `fd_close()`、`fd_close_all()`、`fd_inherit()` 正确管理引用计数，最后一个引用关闭时释放对应 UDP/ICMP 端点及排队缓冲。
 - **验收**　宿主机扩展 `tests/fd.sh`：验证 `fork` 共享 socket、`exec` 保留 socket、重复关闭、父子各自关闭与表满回收，`fd_pool_empty()` 在退出时仍为真。
 
 #### 8.12 实现 socket / bind / sendto / recvfrom / setsockopt

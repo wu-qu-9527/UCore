@@ -35,7 +35,11 @@ int fd_close(struct fd_table *table, long fd)
         return -1;
     }
     table->slots[fd] = NULL;
-    --file->refs;
+    if (--file->refs == 0 && file->on_close) {
+        void (*cleanup)(struct open_file *) = file->on_close;
+        file->on_close = NULL;
+        cleanup(file);
+    }
     return 0;
 }
 

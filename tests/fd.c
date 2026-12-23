@@ -2,6 +2,15 @@
 #include <assert.h>
 #include "../src/user_layout.h"
 
+static unsigned int closed_count;
+static int last_closed_handle = -1;
+
+static void record_close(struct open_file *file)
+{
+    ++closed_count;
+    last_closed_handle = file->socket_handle;
+}
+
 int main(void)
 {
     struct fd_table a = {0}, b = {0};
@@ -37,5 +46,23 @@ int main(void)
     assert(fd_close(&pool[0], 0) == 0 && fd_install_console(&a));
     assert(fd_get(&a, 0)->mode == FD_READ && fd_get(&a, 1)->mode == FD_WRITE);
     assert(fd_close(&a, 1) == 0 && fd_get(&a, 2)->mode == FD_WRITE);
+    fd_close_all(&a);
+    for (int i = 0; i < USER_TASK_LIMIT; ++i) {
+        fd_close_all(&pool[i]);
+    }
+    assert(fd_pool_empty());
+
+    /* SOCKET refcount cleanup only fires when the last reference closes. */
+    int sfd = fd_allocate(&a, SOCKET, FD_READ | FD_WRITE);
+    assert(sfd >= 0);
+    struct open_file *sock = fd_get(&a, sfd);
+    sock->socket_proto = 17;
+    sock->socket_handle = 3;
+    sock->on_close = record_close;
+    fd_inherit(&b, &a);
+    assert(fd_close(&a, sfd) == 0 && closed_count == 0);
+    assert(fd_close(&a, sfd) == -1 && closed_count == 0);
+    assert(fd_close(&b, sfd) == 0 && closed_count == 1 && last_closed_handle == 3);
+    assert(fd_pool_empty());
     return 0;
 }

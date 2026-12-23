@@ -3,12 +3,13 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "open_flags.h"
 #include "ucfs_format.h"
 
 enum { FD_LIMIT = 16, FD_READ = 1, FD_WRITE = 2 };
-enum file_kind { CONSOLE, REGULAR, DIRECTORY };
+enum file_kind { CONSOLE, REGULAR, DIRECTORY, SOCKET };
 
 /* fd 只属于一个进程。fork 后父子表项指向同一个对象，共享文件偏移。 */
 struct open_file {
@@ -18,6 +19,10 @@ struct open_file {
     bool skip_lf; /* 行编辑器读到 CR 后，请求忽略紧随的一个 LF。 */
     size_t offset;
     char name[NAME_SIZE];
+    int socket_proto;
+    int socket_handle;
+    uint64_t rcv_timeout_ticks;
+    void (*on_close)(struct open_file *file);
 };
 
 struct fd_table {
