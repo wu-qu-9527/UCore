@@ -61,6 +61,7 @@ objects = [
     env.Object("build/mmio.o", f"{riscv_dir}/mmio.c"),
     env.Object("build/virtio_mmio.o", "src/virtio_mmio.c"),
     env.Object("build/virtio_net.o", "src/virtio_net.c"),
+    env.Object("build/net_checksum.o", "src/net/checksum.c"),
     env.Object("build/ucfs.o", "src/ucfs.c"),
     env.Object("build/ucfs_alloc.o", "src/ucfs_alloc.c"),
     env.Object("build/sv39.o", f"{riscv_dir}/sv39.c"),

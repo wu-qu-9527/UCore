@@ -93,7 +93,7 @@
 
 #### 8.5 字节序、校验和与统计框架
 
-- [ ] 新增 `src/net/byteorder.h`、`src/net/checksum.c` / `.h` 与基础统计结构（RX/TX 帧数、丢包原因、校验和错误、ARP 命中/未命中）。
+- [x] 新增 `src/net/byteorder.h`、`src/net/checksum.c` / `.h` 与基础统计结构（RX/TX 帧数、丢包原因、校验和错误、ARP 命中/未命中）。
 - **验收**　宿主机单元测试覆盖 RFC 1071 奇偶长度、进位折叠、全 1 互补（`0x0000` 与 `0xFFFF`）、伪首部校验和及已知抓包样例。
 
 #### 8.6 Ethernet II 与静态配置
