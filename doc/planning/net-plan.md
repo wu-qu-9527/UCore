@@ -65,9 +65,9 @@
 
 #### 8.1 准备独立的网络测试环境
 
-- [ ] 新增 `tests/net.sh`（参考 [storage.sh](../../tests/storage.sh)），自动构建内核并在 `build/tests/net.XXXXXXXX/` 下保留本轮日志与 DTS。
-- [ ] 在同时挂载 `virtio-blk-device`（bus 0）与 `virtio-net-device`（bus 1，`-global virtio-mmio.force-legacy=false`）时导出 DTB/DTS，核对窗口地址与数量。
-- [ ] 准备轻量宿主机 Python 帧对端辅助工具，支持通过 QEMU socket/stream netdev 收发原始以太网帧，设置严格超时并在退出时回收 QEMU 进程。
+- [x] 新增 `tests/net.sh`（参考 [storage.sh](../../tests/storage.sh)），自动构建内核并在 `build/tests/net.XXXXXXXX/` 下保留本轮日志与 DTS。
+- [x] 在同时挂载 `virtio-blk-device`（bus 0）与 `virtio-net-device`（bus 1，`-global virtio-mmio.force-legacy=false`）时导出 DTB/DTS，核对窗口地址与数量。
+- [x] 准备轻量宿主机 Python 帧对端辅助工具，支持通过 QEMU socket/stream netdev 收发原始以太网帧，设置严格超时并在退出时回收 QEMU 进程。
 - **验收**　无网卡启动输出 `VirtIO net device absent`；挂网卡后不依赖 root 即可完成启动并正常关机。
 
 #### 8.2 提取共享 MMIO 辅助并探测网卡
