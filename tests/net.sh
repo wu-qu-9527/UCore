@@ -62,5 +62,7 @@ python3 tests/net_peer.py --qemu "$qemu" --bios "$UCORE_BIOS" --kernel build/ker
 tr -d '\r' < "$work/net-boot.log" > "$work/net-boot.lf.log"
 grep -q "^VirtIO MMIO windows=" "$work/net-boot.lf.log"
 grep -Eq "^VirtIO net device pa=0x10002000 va=0x[0-9a-f]+$" "$work/net-boot.lf.log"
+grep -Eq "^VirtIO net mac=52:54:00:12:34:56 link=[01]$" "$work/net-boot.lf.log"
+grep -q "^VirtIO net queues ready$" "$work/net-boot.lf.log"
 grep -q "^Shutdown\.$" "$work/net-boot.lf.log"
 echo "Net environment passed: DTB dumped, disk+NIC coexist, clean shutdown."

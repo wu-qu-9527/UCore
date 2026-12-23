@@ -86,6 +86,16 @@ static uintptr_t init_paging(const struct fdt_info *info, struct memory_map *mmi
     return root;
 }
 
+static void format_mac(const uint8_t mac[NET_MAC_LEN], char out[18])
+{
+    static const char hex[] = "0123456789abcdef";
+    for (size_t i = 0; i < NET_MAC_LEN; ++i) {
+        out[i * 3] = hex[mac[i] >> 4];
+        out[i * 3 + 1] = hex[mac[i] & 0x0f];
+        out[i * 3 + 2] = i + 1 < NET_MAC_LEN ? ':' : '\0';
+    }
+}
+
 static void init_net(const struct fdt_info *info, const struct memory_map *mmio)
 {
     size_t net = virtio_mmio_find_net(mmio);
@@ -93,9 +103,23 @@ static void init_net(const struct fdt_info *info, const struct memory_map *mmio)
         kprintf("VirtIO net device absent\n");
         return;
     }
+    struct memory_range window = mmio->ranges[net];
     kprintf("VirtIO net device pa=0x%lx va=0x%lx\n",
             (unsigned long)info->virtio_mmio.ranges[net].start,
-            (unsigned long)mmio->ranges[net].start);
+            (unsigned long)window.start);
+    struct virtio_net_info net_info;
+    if (!virtio_net_negotiate(window, &net_info)) {
+        kprintf("VirtIO net initialization failed\n");
+        return;
+    }
+    char mac_text[18];
+    format_mac(net_info.mac, mac_text);
+    kprintf("VirtIO net mac=%s link=%u\n", mac_text, (unsigned int)net_info.link_up);
+    if (!virtio_net_start(window)) {
+        kprintf("VirtIO net queue initialization failed\n");
+        return;
+    }
+    kprintf("VirtIO net queues ready\n");
 }
 
 static void init_devices(const struct fdt_info *info, const struct memory_map *mmio)
@@ -166,7 +190,9 @@ void kernel_main(unsigned long hart_id, const void *dtb)
         panic("User task resources still allocated");
     }
     root_fs()->mounted = false;
-    if (!virtio_mmio_stop_block()) {
+    if (!virtio_net_stop()) {
+        kprintf("VirtIO net reset timed out, queue pages retained\n");
+    } else if (!virtio_mmio_stop_block()) {
         kprintf("VirtIO block reset timed out, queue pages retained\n");
     } else if (free_before_devices != page_pool_available()) {
         panic("Physical pages still allocated after shutdown cleanup");

@@ -78,9 +78,9 @@
 
 #### 8.3 特性协商与 RX/TX 双队列初始化
 
-- [ ] 协商 `VIRTIO_F_VERSION_1`、`VIRTIO_NET_F_MAC` 及可选 `VIRTIO_NET_F_STATUS`；通过 `ConfigGeneration` 重试一致读取 6 字节 MAC 地址。
-- [ ] 建立 queue 0（receiveq）与 queue 1（transmitq），各队列大小取 2 的幂且检查 `QueueNumMax`；按 12 字节 `virtio_net_hdr` + 最大帧长准备并预先投递 RX 缓冲。
-- [ ] 统一实现 `virtio_net_stop()`：先禁止收发，再复位设备；只有复位成功后才逆序归还全部队列与缓冲页，超时则隔离。
+- [x] 协商 `VIRTIO_F_VERSION_1`、`VIRTIO_NET_F_MAC` 及可选 `VIRTIO_NET_F_STATUS`；通过 `ConfigGeneration` 重试一致读取 6 字节 MAC 地址。
+- [x] 建立 queue 0（receiveq）与 queue 1（transmitq），各队列大小取 2 的幂且检查 `QueueNumMax`；按 12 字节 `virtio_net_hdr` + 最大帧长准备并预先投递 RX 缓冲。
+- [x] 统一实现 `virtio_net_stop()`：先禁止收发，再复位设备；只有复位成功后才逆序归还全部队列与缓冲页，超时则隔离。
 - **验收**　宿主机测试逐页注入分配失败、特性拒绝、队列过小、MAC 读取代次抖动与复位超时；QEMU 启动报告 `VirtIO net mac=...` 与 `VirtIO net queues ready`，关机后页池可用页数恢复。
 
 #### 8.4 打通原始以太网帧收发
