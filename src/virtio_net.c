@@ -3,6 +3,7 @@
 #include "arch/riscv/mmio.h"
 #include "arch/riscv/sv39.h"
 #include "arch/riscv/timer.h"
+#include "memory.h"
 #include "page_pool.h"
 #include "virtio_mmio.h"
 
@@ -299,4 +300,136 @@ fail:
     status = mmio_read32(base + VIRTIO_MMIO_STATUS);
     mmio_write32(base + VIRTIO_MMIO_STATUS, status | VIRTIO_STATUS_FAILED);
     return false;
+}
+
+bool virtio_net_running(void)
+{
+    return net_dev.state == NET_RUNNING;
+}
+
+static bool check_device_health(void)
+{
+    uint32_t events = mmio_read32(net_dev.base + VIRTIO_MMIO_INTERRUPT_STATUS) & 3;
+    if (events != 0) {
+        mmio_write32(net_dev.base + VIRTIO_MMIO_INTERRUPT_ACK, events);
+    }
+    uint32_t status = mmio_read32(net_dev.base + VIRTIO_MMIO_STATUS);
+    if ((events & 2) || (status & (VIRTIO_STATUS_DEVICE_NEEDS_RESET | VIRTIO_STATUS_FAILED))) {
+        virtio_net_stop();
+        return false;
+    }
+    return true;
+}
+
+static bool net_send(void *context, const void *frame, size_t length)
+{
+    (void)context;
+    if (net_dev.state != NET_RUNNING || frame == NULL ||
+        length < NET_ETH_HEADER_LEN || length > NET_MAX_FRAME_LEN) {
+        return false;
+    }
+
+    unsigned char *buf = (void *)net_dev.pages[TX_BUF_PAGE];
+    memset(buf, 0, NET_HDR_LEN);
+    memcpy(buf + NET_HDR_LEN, frame, length);
+
+    struct net_virtq_desc *desc = (void *)net_dev.pages[TX_DESC_PAGE];
+    volatile struct net_virtq_avail *avail = (void *)net_dev.pages[TX_AVAIL_PAGE];
+    volatile struct net_virtq_used *used = (void *)net_dev.pages[TX_USED_PAGE];
+
+    uint16_t slot = net_dev.tx_used_idx % NET_QUEUE_SIZE;
+    uint16_t next = (uint16_t)(net_dev.tx_used_idx + 1);
+    desc[0] = (struct net_virtq_desc){
+        .address = net_dev.pages[TX_BUF_PAGE],
+        .length = (uint32_t)(NET_HDR_LEN + length),
+        .flags = 0,
+        .next = 0,
+    };
+    avail->ring[slot] = 0;
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    avail->index = next;
+    mmio_write32(net_dev.base + VIRTIO_MMIO_QUEUE_NOTIFY, VIRTIO_NET_QUEUE_TX);
+
+    uint64_t start = timer_now();
+    while (used->index == net_dev.tx_used_idx) {
+        if (timer_now() - start >= NET_TIMEOUT_TICKS) {
+            virtio_net_stop();
+            return false;
+        }
+    }
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+
+    if (!check_device_health() || used->index != next || used->ring[slot].id != 0) {
+        virtio_net_stop();
+        return false;
+    }
+    net_dev.tx_used_idx = next;
+    return true;
+}
+
+static void repost_rx(uint16_t id)
+{
+    volatile struct net_virtq_avail *avail = (void *)net_dev.pages[RX_AVAIL_PAGE];
+    uint16_t slot = net_dev.rx_avail_idx % NET_QUEUE_SIZE;
+    uint16_t next = (uint16_t)(net_dev.rx_avail_idx + 1);
+    avail->ring[slot] = id;
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    net_dev.rx_avail_idx = next;
+    avail->index = next;
+    mmio_write32(net_dev.base + VIRTIO_MMIO_QUEUE_NOTIFY, VIRTIO_NET_QUEUE_RX);
+}
+
+static long net_poll_rx(void *context, void *buffer, size_t capacity)
+{
+    (void)context;
+    if (net_dev.state != NET_RUNNING || buffer == NULL || capacity < NET_ETH_HEADER_LEN) {
+        return -1;
+    }
+
+    volatile struct net_virtq_used *used = (void *)net_dev.pages[RX_USED_PAGE];
+    for (;;) {
+        if (!check_device_health()) {
+            return -1;
+        }
+        if (used->index == net_dev.rx_used_idx) {
+            return 0;
+        }
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+        uint16_t slot = net_dev.rx_used_idx % NET_QUEUE_SIZE;
+        uint32_t id = used->ring[slot].id;
+        uint32_t total_len = used->ring[slot].length;
+        if (id >= NET_QUEUE_SIZE) {
+            virtio_net_stop();
+            return -1;
+        }
+        net_dev.rx_used_idx = (uint16_t)(net_dev.rx_used_idx + 1);
+
+        long result = 0;
+        if (total_len >= NET_HDR_LEN + NET_ETH_HEADER_LEN &&
+            total_len <= NET_HDR_LEN + NET_MAX_FRAME_LEN) {
+            size_t frame_len = total_len - NET_HDR_LEN;
+            if (frame_len <= capacity) {
+                const unsigned char *buf = (const void *)net_dev.pages[RX_BUF_FIRST + id];
+                memcpy(buffer, buf + NET_HDR_LEN, frame_len);
+                result = (long)frame_len;
+            }
+        }
+        repost_rx((uint16_t)id);
+        if (result > 0) {
+            return result;
+        }
+    }
+}
+
+struct net_device virtio_net_device(void)
+{
+    struct net_device handle = {
+        .context = NULL,
+        .mtu = NET_MTU,
+        .link_up = net_dev.info.link_up,
+        .send = net_send,
+        .poll_rx = net_poll_rx,
+    };
+    memcpy(handle.mac, net_dev.info.mac, NET_MAC_LEN);
+    return handle;
 }

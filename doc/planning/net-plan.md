@@ -85,8 +85,8 @@
 
 #### 8.4 打通原始以太网帧收发
 
-- [ ] 实现 `virtio_net_send()`（填充 12 字节全零头、写屏障、通知 queue 1、带超时等待完成并回收）和 `virtio_net_poll_rx()`（检查 queue 0 已用环、校验长度至少覆盖 12 字节头 + 14 字节以太网头、向上层交付帧数据后立即重新投递该 RX 缓冲）。
-- [ ] 导出 `struct net_device virtio_net_device(void)`。检查异常事件（配置变更、`DEVICE_NEEDS_RESET`、`FAILED`）及索引回绕。
+- [x] 实现 `virtio_net_send()`（填充 12 字节全零头、写屏障、通知 queue 1、带超时等待完成并回收）和 `virtio_net_poll_rx()`（检查 queue 0 已用环、校验长度至少覆盖 12 字节头 + 14 字节以太网头、向上层交付帧数据后立即重新投递该 RX 缓冲）。
+- [x] 导出 `struct net_device virtio_net_device(void)`。检查异常事件（配置变更、`DEVICE_NEEDS_RESET`、`FAILED`）及索引回绕。
 - **验收**　QEMU 对接 Python 对端，连续发送/接收超过队列长度的帧（覆盖环回绕），验证长度边界、超长帧丢弃与零泄漏关机。
 
 ### B. 协议栈（纯 C、宿主机可测）

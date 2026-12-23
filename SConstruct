@@ -137,6 +137,12 @@ storage_probe = env.Object("build/tests/storage_probe.o", "tests/storage_probe.c
 storage_kernel = env.Program("build/tests/storage.elf", [*common_objects, user_apps, storage_main, storage_probe])
 env.Depends(storage_kernel, linker_script)
 
+# Raw VirtIO-Net frame round-trip test kernel.
+net_raw_main = env.Object("build/tests/net_raw_main.o", "src/kernel.c", CPPDEFINES=["NET_RAW_TEST"])
+net_raw_probe = env.Object("build/tests/net_raw_probe.o", "tests/net_raw_probe.c")
+net_raw_kernel = env.Program("build/tests/net_raw.elf", [*common_objects, user_apps, net_raw_main, net_raw_probe])
+env.Depends(net_raw_kernel, linker_script)
+
 # Separate probes ensure the second boot has no create/write test path.
 for phase in ("write", "read"):
     probe = env.Object(f"build/tests/persist_{phase}.o", "tests/storage_persist.c",

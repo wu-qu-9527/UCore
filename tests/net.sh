@@ -65,4 +65,35 @@ grep -Eq "^VirtIO net device pa=0x10002000 va=0x[0-9a-f]+$" "$work/net-boot.lf.l
 grep -Eq "^VirtIO net mac=52:54:00:12:34:56 link=[01]$" "$work/net-boot.lf.log"
 grep -q "^VirtIO net queues ready$" "$work/net-boot.lf.log"
 grep -q "^Shutdown\.$" "$work/net-boot.lf.log"
-echo "Net environment passed: DTB dumped, disk+NIC coexist, clean shutdown."
+
+echo "Raw Ethernet frame TX/RX round-trip (12 frames, > queue size)"
+./build.sh build/tests/net_raw.elf
+python3 - "$qemu" "$UCORE_BIOS" "$work" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0, "tests")
+import net_peer
+
+qemu, bios, work = sys.argv[1:4]
+
+def echo_handler(peer, proc):
+    for expected_seq in range(12):
+        frame = peer.recv_frame(timeout=5.0)
+        assert len(frame) == 64, f"unexpected frame length {len(frame)}"
+        assert frame[12:14] == b"\x88\xb5", frame[12:14]
+        assert frame[14] == expected_seq, (frame[14], expected_seq)
+        assert frame[15] == (0xa0 ^ expected_seq)
+        reply = bytearray(frame)
+        reply[0:6] = frame[6:12]
+        reply[6:12] = frame[0:6]
+        reply[15] = 0x55 ^ expected_seq
+        peer.send_frame(bytes(reply))
+
+rc, out, err = net_peer.run_qemu_with_peer(qemu, bios, "build/tests/net_raw.elf", sock_dir=work, handler=echo_handler)
+Path(work, "net-raw.log").write_bytes(out)
+assert rc == 0, f"QEMU exited with {rc}: {err.decode(errors='replace')}"
+text = out.decode(errors="replace").replace("\r", "")
+assert "Net raw probe passed\n" in text, text
+assert "Shutdown.\n" in text, text
+PY
+echo "Net environment passed: DTB dumped, disk+NIC coexist, raw frame wraparound, clean shutdown."

@@ -120,6 +120,13 @@ static void init_net(const struct fdt_info *info, const struct memory_map *mmio)
         return;
     }
     kprintf("VirtIO net queues ready\n");
+#ifdef NET_RAW_TEST
+    extern bool net_raw_probe(struct net_device nic);
+    if (!net_raw_probe(virtio_net_device())) {
+        panic("Net raw probe failed");
+    }
+    kprintf("Net raw probe passed\n");
+#endif
 }
 
 static void init_devices(const struct fdt_info *info, const struct memory_map *mmio)

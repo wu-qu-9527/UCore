@@ -22,4 +22,10 @@ bool virtio_net_start(struct memory_range window);
 /* Stop activity and reset the device. Retains DMA pages if reset times out; safe to retry. */
 bool virtio_net_stop(void);
 
+/* Return true when RX/TX queues are active and safe to use. */
+bool virtio_net_running(void);
+
+/* Return abstract device handle; send/poll_rx fail cleanly once stopped. */
+struct net_device virtio_net_device(void);
+
 #endif

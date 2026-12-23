@@ -10,12 +10,37 @@
 enum {
     BASE = 0x20000,
     PAGE = SV39_PAGE_SIZE,
+    QUEUE_SIZE = 8,
     TOTAL_PAGES = 15,
     MAC_F = 1 << 5,
     STATUS_F = 1 << 16,
     FEATURES_OK = 11,
     DRIVER_OK = 15,
     FAILED = 128,
+};
+
+struct mock_desc {
+    uint64_t address;
+    uint32_t length;
+    uint16_t flags;
+    uint16_t next;
+};
+
+struct mock_avail {
+    uint16_t flags;
+    uint16_t index;
+    uint16_t ring[QUEUE_SIZE];
+    uint16_t used_event;
+};
+
+struct mock_used {
+    uint16_t flags;
+    uint16_t index;
+    struct {
+        uint32_t id;
+        uint32_t length;
+    } ring[QUEUE_SIZE];
+    uint16_t avail_event;
 };
 
 static _Alignas(PAGE) unsigned char ram[TOTAL_PAGES * PAGE];
@@ -46,7 +71,13 @@ static struct {
     bool reject_driver;
     unsigned int resets;
     unsigned int rx_notifies;
+    unsigned int tx_notifies;
     unsigned int ticks;
+    uint32_t events;
+    bool tx_timeout;
+    bool tx_bad_id;
+    bool tx_config_event;
+    uint16_t tx_idx;
 } dev;
 
 static void reset_mock(void)
@@ -88,10 +119,34 @@ uint32_t mmio_read32(uintptr_t address)
         return dev.cfg[0];
     case VIRTIO_MMIO_CONFIG + 4:
         return dev.cfg[1];
+    case VIRTIO_MMIO_INTERRUPT_STATUS:
+        return dev.events;
     default:
         assert(0 && "unexpected net register read");
         return 0;
     }
+}
+
+static void complete_tx(void)
+{
+    ++dev.tx_notifies;
+    if (dev.tx_timeout) {
+        return;
+    }
+    struct mock_desc *desc = (void *)dev.desc_pa[1];
+    struct mock_avail *avail = (void *)dev.avail_pa[1];
+    struct mock_used *used = (void *)dev.used_pa[1];
+    uint16_t slot = dev.tx_idx % QUEUE_SIZE;
+    assert(avail->index == (uint16_t)(dev.tx_idx + 1) && avail->ring[slot] == 0);
+    assert(desc[0].length >= 12 + 14 && desc[0].flags == 0);
+    const unsigned char *hdr = (const void *)desc[0].address;
+    for (size_t i = 0; i < 12; ++i) {
+        assert(hdr[i] == 0);
+    }
+    used->ring[slot].id = dev.tx_bad_id ? 3 : 0;
+    used->ring[slot].length = 0;
+    used->index = ++dev.tx_idx;
+    dev.events = dev.tx_config_event ? 3 : 1;
 }
 
 void mmio_write32(uintptr_t address, uint32_t value)
@@ -159,9 +214,19 @@ void mmio_write32(uintptr_t address, uint32_t value)
             dev.status |= VIRTIO_STATUS_DEVICE_NEEDS_RESET;
         }
         break;
+    case VIRTIO_MMIO_INTERRUPT_ACK:
+        assert(value == dev.events);
+        dev.events = 0;
+        break;
     case VIRTIO_MMIO_QUEUE_NOTIFY:
-        assert(dev.status == DRIVER_OK && value == 0);
-        ++dev.rx_notifies;
+        assert(dev.status == DRIVER_OK);
+        if (value == 0) {
+            ++dev.rx_notifies;
+        } else if (value == 1) {
+            complete_tx();
+        } else {
+            assert(0 && "unexpected queue notify");
+        }
         break;
     default:
         assert(0 && "unexpected net register write");
@@ -271,6 +336,75 @@ static void test_queue_lifecycle(void)
     assert(virtio_net_stop() && dev.resets == 1 && page_pool_available() == TOTAL_PAGES);
 }
 
+static void inject_rx(uint16_t id, uint16_t used_idx, const unsigned char *frame, size_t len)
+{
+    struct mock_desc *desc = (void *)dev.desc_pa[0];
+    struct mock_used *used = (void *)dev.used_pa[0];
+    unsigned char *buf = (void *)desc[id].address;
+    memset(buf, 0, 12);
+    if (len > 0 && frame != NULL) {
+        memcpy(buf + 12, frame, len);
+    }
+    used->ring[used_idx % QUEUE_SIZE].id = id;
+    used->ring[used_idx % QUEUE_SIZE].length = (uint32_t)(12 + len);
+    used->index = (uint16_t)(used_idx + 1);
+}
+
+static void test_frame_io(void)
+{
+    struct virtio_net_info info;
+    reset_mock();
+    assert(virtio_net_negotiate(window, &info));
+    assert(virtio_net_start(window));
+    assert(virtio_net_running());
+    struct net_device nic = virtio_net_device();
+
+    unsigned char tx[64];
+    unsigned char rx[1600];
+    memset(tx, 0xab, sizeof(tx));
+    assert(!nic.send(NULL, tx, 13));
+    assert(!nic.send(NULL, tx, 1515));
+    /* Transmit past queue size to verify ring wraparound. */
+    for (unsigned int i = 0; i < 20; ++i) {
+        tx[14] = (unsigned char)i;
+        assert(nic.send(NULL, tx, sizeof(tx)));
+    }
+    assert(dev.tx_notifies == 20 && dev.tx_idx == 20);
+
+    /* Short malformed frame followed by a valid frame should drop short and return valid. */
+    assert(nic.poll_rx(NULL, rx, sizeof(rx)) == 0);
+    unsigned char short_frame[10] = {1};
+    inject_rx(0, 0, short_frame, sizeof(short_frame));
+    inject_rx(1, 1, tx, sizeof(tx));
+    assert(nic.poll_rx(NULL, rx, sizeof(rx)) == (long)sizeof(tx));
+    assert(memcmp(rx, tx, sizeof(tx)) == 0);
+    assert(dev.rx_notifies == 3);
+
+    /* Receive past queue size to cover RX wraparound. */
+    uint16_t used_idx = 2;
+    for (unsigned int i = 0; i < 16; ++i) {
+        tx[15] = (unsigned char)i;
+        inject_rx((uint16_t)((used_idx) % QUEUE_SIZE), used_idx, tx, sizeof(tx));
+        ++used_idx;
+        assert(nic.poll_rx(NULL, rx, sizeof(rx)) == (long)sizeof(tx));
+        assert(rx[15] == (unsigned char)i);
+    }
+
+    /* Fault cases must stop and reset the device safely. */
+    dev.tx_timeout = true;
+    assert(!nic.send(NULL, tx, sizeof(tx)) && !virtio_net_running() && page_pool_available() == TOTAL_PAGES);
+
+    reset_mock();
+    assert(virtio_net_negotiate(window, &info) && virtio_net_start(window));
+    dev.tx_bad_id = true;
+    assert(!nic.send(NULL, tx, sizeof(tx)) && !virtio_net_running() && page_pool_available() == TOTAL_PAGES);
+
+    reset_mock();
+    assert(virtio_net_negotiate(window, &info) && virtio_net_start(window));
+    dev.tx_config_event = true;
+    assert(!nic.send(NULL, tx, sizeof(tx)) && !virtio_net_running() && page_pool_available() == TOTAL_PAGES);
+}
+
 int main(void)
 {
     uintptr_t base = (uintptr_t)ram;
@@ -278,5 +412,6 @@ int main(void)
     assert(page_pool_init(&usable));
     test_negotiation();
     test_queue_lifecycle();
+    test_frame_io();
     return 0;
 }
