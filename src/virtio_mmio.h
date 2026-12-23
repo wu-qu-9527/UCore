@@ -4,6 +4,52 @@
 #include "memory_map.h"
 #include "block.h"
 
+/* VirtIO 1.2 §4.2.2 MMIO register offsets and common status/feature bits. */
+enum {
+    VIRTIO_MMIO_MAGIC_VALUE = 0x000,
+    VIRTIO_MMIO_VERSION = 0x004,
+    VIRTIO_MMIO_DEVICE_ID = 0x008,
+    VIRTIO_MMIO_DEVICE_FEATURES = 0x010,
+    VIRTIO_MMIO_DEVICE_FEATURES_SEL = 0x014,
+    VIRTIO_MMIO_DRIVER_FEATURES = 0x020,
+    VIRTIO_MMIO_DRIVER_FEATURES_SEL = 0x024,
+    VIRTIO_MMIO_QUEUE_SEL = 0x030,
+    VIRTIO_MMIO_QUEUE_NUM_MAX = 0x034,
+    VIRTIO_MMIO_QUEUE_NUM = 0x038,
+    VIRTIO_MMIO_QUEUE_READY = 0x044,
+    VIRTIO_MMIO_QUEUE_NOTIFY = 0x050,
+    VIRTIO_MMIO_INTERRUPT_STATUS = 0x060,
+    VIRTIO_MMIO_INTERRUPT_ACK = 0x064,
+    VIRTIO_MMIO_STATUS = 0x070,
+    VIRTIO_MMIO_QUEUE_DESC_LOW = 0x080,
+    VIRTIO_MMIO_QUEUE_DRIVER_LOW = 0x090,
+    VIRTIO_MMIO_QUEUE_DEVICE_LOW = 0x0a0,
+    VIRTIO_MMIO_CONFIG_GENERATION = 0x0fc,
+    VIRTIO_MMIO_CONFIG = 0x100,
+
+    VIRTIO_MAGIC = 0x74726976,
+    VIRTIO_VERSION_MODERN = 2,
+    VIRTIO_DEVICE_NET = 1,
+    VIRTIO_DEVICE_BLOCK = 2,
+
+    VIRTIO_STATUS_ACKNOWLEDGE = 1 << 0,
+    VIRTIO_STATUS_DRIVER = 1 << 1,
+    VIRTIO_STATUS_DRIVER_OK = 1 << 2,
+    VIRTIO_STATUS_FEATURES_OK = 1 << 3,
+    VIRTIO_STATUS_DEVICE_NEEDS_RESET = 1 << 6,
+    VIRTIO_STATUS_FAILED = 1 << 7,
+
+    /* VIRTIO_F_VERSION_1 (bit 32) lives in feature word 1, bit 0. */
+    VIRTIO_F_VERSION_1_HIGH = 1 << 0,
+};
+
+bool virtio_mmio_valid_window(struct memory_range window, size_t required);
+size_t virtio_mmio_find_device(const struct memory_map *windows, uint32_t device_id);
+bool virtio_mmio_reset(uintptr_t base);
+uint32_t virtio_mmio_device_features(uintptr_t base, uint32_t word);
+void virtio_mmio_set_driver_features(uintptr_t base, uint32_t word, uint32_t value);
+void virtio_mmio_write_queue_address(uintptr_t reg, uint64_t pa);
+
 /* 返回首个现代 VirtIO 块设备在虚拟窗口表中的下标。未找到时返回 windows->count。 */
 size_t virtio_mmio_find_block(const struct memory_map *windows);
 

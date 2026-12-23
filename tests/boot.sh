@@ -28,6 +28,7 @@ parser.add_argument("--expected-virtio-windows", type=int)
 parser.add_argument("--expected-sectors", type=int)
 parser.add_argument("--expected-read-only", type=int, choices=(0, 1))
 parser.add_argument("--expected-block-pa", type=lambda value: int(value, 0))
+parser.add_argument("--expected-net-pa", type=lambda value: int(value, 0))
 parser.add_argument("--qemu-args", nargs=argparse.REMAINDER, default=[],
                     help="append the remaining arguments to QEMU for device tests")
 args = parser.parse_args(sys.argv[3:])
@@ -115,6 +116,18 @@ if args.expected_block_pa is not None:
         fail("expected a ready VirtIO request queue.", result)
     print(lines[shutdown_index])
     shutdown_index += 1
+net_line = lines[shutdown_index] if shutdown_index < len(lines) else ""
+if args.expected_net_pa is None:
+    if net_line != "VirtIO net device absent":
+        fail("expected no modern VirtIO net device.", result)
+else:
+    net = re.fullmatch(r"VirtIO net device pa=0x([0-9a-f]+) va=0x([0-9a-f]+)", net_line)
+    if net is None or int(net[1], 16) != args.expected_net_pa:
+        fail("unexpected VirtIO net device address.", result)
+    if not 0x40000000 <= int(net[2], 16) < 0x40200000:
+        fail("VirtIO net device is outside the shared MMIO window.", result)
+print(net_line)
+shutdown_index += 1
 if lines[shutdown_index:] != ["Shutdown."]:
     fail("expected shutdown without user tasks.", result)
 

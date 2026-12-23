@@ -7,86 +7,42 @@
 #include "memory.h"
 #include "virtio_ring.h"
 
-/* VirtIO 1.2 §4.2.2。VIRTIO_MMIO_* 是相对 MMIO 窗口基址的字节偏移。 */
+/* 按 QEMU virt 的时基换算，等待复位和重读配置各限时 100 ms。 */
 enum {
-    VIRTIO_MMIO_MAGIC_VALUE = 0x000, /* 只读，识别 VirtIO MMIO 接口。 */
-    VIRTIO_MMIO_VERSION = 0x004,     /* 只读，MMIO 传输版本。 */
-    VIRTIO_MMIO_DEVICE_ID = 0x008,   /* 只读，设备类型，0 表示空槽。 */
-
-    /* 先写对应的 SEL 选择一组 32 位特性，再访问 FEATURES。
-     * SEL = 0 选择第 0～31 位，SEL = 1 选择第 32～63 位。 */
-    VIRTIO_MMIO_DEVICE_FEATURES = 0x010,     /* 只读，设备提供的特性。 */
-    VIRTIO_MMIO_DEVICE_FEATURES_SEL = 0x014, /* 只写，选择要读取的组。 */
-    VIRTIO_MMIO_DRIVER_FEATURES = 0x020,     /* 只写，驱动接受的特性。 */
-    VIRTIO_MMIO_DRIVER_FEATURES_SEL = 0x024, /* 只写，选择要写入的组。 */
-
-    VIRTIO_MMIO_QUEUE_SEL = 0x030,     /* 只写，选择后续寄存器操作的队列。 */
-    VIRTIO_MMIO_QUEUE_NUM_MAX = 0x034, /* 只读，最大描述符数，0 表示队列不存在。 */
-    VIRTIO_MMIO_QUEUE_NUM = 0x038,     /* 只写，驱动选定的描述符数。 */
-    VIRTIO_MMIO_QUEUE_READY = 0x044,   /* 读写，写 1 后设备可以访问队列。 */
-    VIRTIO_MMIO_QUEUE_NOTIFY = 0x050,     /* 写队列号，通知设备读取可用环。 */
-    VIRTIO_MMIO_INTERRUPT_STATUS = 0x060, /* 读取待确认的队列和配置事件。 */
-    VIRTIO_MMIO_INTERRUPT_ACK = 0x064,    /* 写 1 确认对应事件。 */
-    VIRTIO_MMIO_STATUS = 0x070,            /* 读写，记录初始化状态，写 0 复位设备。 */
-    /* 队列物理地址只写，低 32 位在下列偏移，高 32 位紧随其后。 */
-    VIRTIO_MMIO_QUEUE_DESC_LOW = 0x080,   /* 描述符表。 */
-    VIRTIO_MMIO_QUEUE_DRIVER_LOW = 0x090, /* 驱动发布请求的可用环。 */
-    VIRTIO_MMIO_QUEUE_DEVICE_LOW = 0x0a0, /* 设备报告完成的已用环。 */
-
-    VIRTIO_MMIO_CONFIG_GENERATION = 0x0fc, /* 只读，读取配置前后代次不同则重读。 */
-    VIRTIO_MMIO_CONFIG = 0x100,            /* 设备专用配置区起点，块设备首字段为 64 位扇区数。 */
-
-    /* 探测时与前三个寄存器的读数依次比较。 */
-    VIRTIO_MAGIC = 0x74726976, /* 按小端字节顺序为 ASCII "virt"。 */
-    VIRTIO_VERSION_MODERN = 2, /* 现代 MMIO 传输版本。 */
-    VIRTIO_DEVICE_BLOCK = 2,   /* 块设备类型编号。 */
+    VIRTIO_BLK_F_RO = 1 << 5,    /* 设备只读，驱动不能提交写请求。 */
+    VIRTIO_BLK_F_FLUSH = 1 << 9, /* 设备支持刷新写缓存。 */
+    TIMEOUT_TICKS = QEMU_VIRT_TIMEBASE_HZ / 10,
 };
 
-static bool valid_window(struct memory_range window, size_t required)
+bool virtio_mmio_valid_window(struct memory_range window, size_t required)
 {
     return is_aligned(window.start, sizeof(uint32_t)) && window.end > window.start &&
            window.end - window.start >= required;
 }
 
-size_t virtio_mmio_find_block(const struct memory_map *windows)
+size_t virtio_mmio_find_device(const struct memory_map *windows, uint32_t device_id)
 {
     for (size_t i = 0; i < windows->count; ++i) {
         struct memory_range window = windows->ranges[i];
         uintptr_t base = window.start;
-        if (!valid_window(window, VIRTIO_MMIO_DEVICE_ID + sizeof(uint32_t))) {
+        if (!virtio_mmio_valid_window(window, VIRTIO_MMIO_DEVICE_ID + sizeof(uint32_t))) {
             continue;
         }
 
         /* 依次验证传输标识和版本，再读设备类型。空槽的 DeviceID 为零。 */
         if (mmio_read32(base + VIRTIO_MMIO_MAGIC_VALUE) == VIRTIO_MAGIC &&
             mmio_read32(base + VIRTIO_MMIO_VERSION) == VIRTIO_VERSION_MODERN &&
-            mmio_read32(base + VIRTIO_MMIO_DEVICE_ID) == VIRTIO_DEVICE_BLOCK) {
+            mmio_read32(base + VIRTIO_MMIO_DEVICE_ID) == device_id) {
             return i;
         }
     }
     return windows->count;
 }
 
-enum {
-    /* Status 寄存器的位掩码。驱动推进初始化时用按位或保留已有状态。 */
-    STATUS_ACKNOWLEDGE = 1 << 0,        /* 驱动已识别设备。 */
-    STATUS_DRIVER = 1 << 1,             /* 驱动能够管理该设备。 */
-    STATUS_DRIVER_OK = 1 << 2,          /* 队列已就绪，驱动可以提交请求。 */
-    STATUS_FEATURES_OK = 1 << 3,        /* 驱动已选定特性，需回读确认设备未清除此位。 */
-    STATUS_DEVICE_NEEDS_RESET = 1 << 6, /* 设备报告内部错误，要求驱动复位。 */
-    STATUS_FAILED = 1 << 7,             /* 驱动报告初始化失败，放弃使用该设备。 */
-
-    /* 块设备特性低 32 位（SEL = 0）。 */
-    VIRTIO_BLK_F_RO = 1 << 5,    /* 设备只读，驱动不能提交写请求。 */
-    VIRTIO_BLK_F_FLUSH = 1 << 9, /* 设备支持刷新写缓存。 */
-
-    /* 通用特性 VIRTIO_F_VERSION_1 表示设备遵循 VirtIO 1.0 或更高版本。
-     * 它的全局位号为 32，对应高 32 位（SEL = 1）中的第 0 位。 */
-    VIRTIO_F_VERSION_1_HIGH = 1 << 0,
-
-    /* 按 QEMU virt 的时基换算，等待复位和重读配置各限时 100 ms。 */
-    TIMEOUT_TICKS = QEMU_VIRT_TIMEBASE_HZ / 10,
-};
+size_t virtio_mmio_find_block(const struct memory_map *windows)
+{
+    return virtio_mmio_find_device(windows, VIRTIO_DEVICE_BLOCK);
+}
 
 /* 单个块设备使用队列 0。一次请求占用三个描述符，最小可用的 2 的幂为 4。 */
 enum {
@@ -116,7 +72,7 @@ static struct {
     } state;
 } queue;
 
-static bool reset_device(uintptr_t base)
+bool virtio_mmio_reset(uintptr_t base)
 {
     mmio_write32(base + VIRTIO_MMIO_STATUS, 0);
     uint64_t start = timer_now();
@@ -128,16 +84,22 @@ static bool reset_device(uintptr_t base)
     return true;
 }
 
-static uint32_t device_features(uintptr_t base, uint32_t word)
+uint32_t virtio_mmio_device_features(uintptr_t base, uint32_t word)
 {
     mmio_write32(base + VIRTIO_MMIO_DEVICE_FEATURES_SEL, word);
     return mmio_read32(base + VIRTIO_MMIO_DEVICE_FEATURES);
 }
 
-static void set_driver_features(uintptr_t base, uint32_t word, uint32_t value)
+void virtio_mmio_set_driver_features(uintptr_t base, uint32_t word, uint32_t value)
 {
     mmio_write32(base + VIRTIO_MMIO_DRIVER_FEATURES_SEL, word);
     mmio_write32(base + VIRTIO_MMIO_DRIVER_FEATURES, value);
+}
+
+void virtio_mmio_write_queue_address(uintptr_t reg, uint64_t pa)
+{
+    mmio_write32(reg, (uint32_t)pa);
+    mmio_write32(reg + 4, (uint32_t)(pa >> 32));
 }
 
 /* capacity 是配置区首个字段。两次 32 位读取之间若配置代次变化，丢弃整组结果。 */
@@ -159,39 +121,39 @@ bool virtio_mmio_negotiate_block(struct memory_range window, struct virtio_block
 {
     /* 探测时只读到 DeviceID，这里还要确认虚拟窗口覆盖完整的 8 字节容量字段。 */
     if (queue.state != QUEUE_IDLE || info == NULL ||
-        !valid_window(window, VIRTIO_MMIO_CONFIG + sizeof(uint64_t))) {
+        !virtio_mmio_valid_window(window, VIRTIO_MMIO_CONFIG + sizeof(uint64_t))) {
         return false;
     }
 
     uintptr_t base = window.start;
-    if (!reset_device(base)) {
+    if (!virtio_mmio_reset(base)) {
         /* 复位超时，设备可能仍在复位中，不能继续写 Status。 */
         return false;
     }
 
     /* 分两次写入，让设备依次看到驱动已识别设备（1）、已接管设备（3）。 */
-    uint32_t status = STATUS_ACKNOWLEDGE;
+    uint32_t status = VIRTIO_STATUS_ACKNOWLEDGE;
     mmio_write32(base + VIRTIO_MMIO_STATUS, status);
-    status |= STATUS_DRIVER;
+    status |= VIRTIO_STATUS_DRIVER;
     mmio_write32(base + VIRTIO_MMIO_STATUS, status);
 
     /* 探测时检查的是 MMIO 传输版本，这里还要确认设备支持 VirtIO 1.x 协议。 */
-    uint32_t low = device_features(base, 0);
-    uint32_t high = device_features(base, 1);
+    uint32_t low = virtio_mmio_device_features(base, 0);
+    uint32_t high = virtio_mmio_device_features(base, 1);
     if (!(high & VIRTIO_F_VERSION_1_HIGH)) {
         goto fail;
     }
 
     /* 只协商已实现的只读与刷新特性。 */
-    set_driver_features(base, 0, low & (VIRTIO_BLK_F_RO | VIRTIO_BLK_F_FLUSH));
-    set_driver_features(base, 1, VIRTIO_F_VERSION_1_HIGH);
+    virtio_mmio_set_driver_features(base, 0, low & (VIRTIO_BLK_F_RO | VIRTIO_BLK_F_FLUSH));
+    virtio_mmio_set_driver_features(base, 1, VIRTIO_F_VERSION_1_HIGH);
 
     /* 设备可以清除 FEATURES_OK 来拒绝这组特性。回读时检查已设置的位
      * 是否全部保留，同时确认设备没有请求复位或报告失败。 */
-    status |= STATUS_FEATURES_OK;
+    status |= VIRTIO_STATUS_FEATURES_OK;
     mmio_write32(base + VIRTIO_MMIO_STATUS, status);
     uint32_t actual = mmio_read32(base + VIRTIO_MMIO_STATUS);
-    if ((actual & status) != status || (actual & (STATUS_DEVICE_NEEDS_RESET | STATUS_FAILED))) {
+    if ((actual & status) != status || (actual & (VIRTIO_STATUS_DEVICE_NEEDS_RESET | VIRTIO_STATUS_FAILED))) {
         goto fail;
     }
 
@@ -213,7 +175,7 @@ bool virtio_mmio_negotiate_block(struct memory_range window, struct virtio_block
 fail:
     /* 在设备的实际状态上追加 FAILED，避免把设备刚清除的 FEATURES_OK 写回去。 */
     status = mmio_read32(base + VIRTIO_MMIO_STATUS);
-    mmio_write32(base + VIRTIO_MMIO_STATUS, status | STATUS_FAILED);
+    mmio_write32(base + VIRTIO_MMIO_STATUS, status | VIRTIO_STATUS_FAILED);
     return false;
 }
 
@@ -236,7 +198,7 @@ bool virtio_mmio_stop_block(void)
 
     /* 先禁止提交。即使复位超时也保留物理页及其地址，避免 DMA 写入已复用的页。 */
     queue.state = QUEUE_PUBLISHED;
-    if (!reset_device(queue.base)) {
+    if (!virtio_mmio_reset(queue.base)) {
         return false;
     }
     free_queue_pages();
@@ -244,20 +206,14 @@ bool virtio_mmio_stop_block(void)
     return true;
 }
 
-static void write_queue_address(uintptr_t reg, uint64_t pa)
-{
-    mmio_write32(reg, (uint32_t)pa);
-    mmio_write32(reg + 4, (uint32_t)(pa >> 32));
-}
-
 bool virtio_mmio_start_block(struct memory_range window)
 {
-    if (queue.state != QUEUE_IDLE || !valid_window(window, VIRTIO_MMIO_CONFIG + sizeof(uint64_t))) {
+    if (queue.state != QUEUE_IDLE || !virtio_mmio_valid_window(window, VIRTIO_MMIO_CONFIG + sizeof(uint64_t))) {
         return false;
     }
 
     uintptr_t base = window.start;
-    uint32_t status = STATUS_ACKNOWLEDGE | STATUS_DRIVER | STATUS_FEATURES_OK;
+    uint32_t status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER | VIRTIO_STATUS_FEATURES_OK;
     if (mmio_read32(base + VIRTIO_MMIO_STATUS) != status) {
         return false;
     }
@@ -279,9 +235,9 @@ bool virtio_mmio_start_block(struct memory_range window)
     queue.base = base;
     queue.completed = 0;
     mmio_write32(base + VIRTIO_MMIO_QUEUE_NUM, QUEUE_SIZE);
-    write_queue_address(base + VIRTIO_MMIO_QUEUE_DESC_LOW, queue.pages[DESC_PAGE]);
-    write_queue_address(base + VIRTIO_MMIO_QUEUE_DRIVER_LOW, queue.pages[AVAIL_PAGE]);
-    write_queue_address(base + VIRTIO_MMIO_QUEUE_DEVICE_LOW, queue.pages[USED_PAGE]);
+    virtio_mmio_write_queue_address(base + VIRTIO_MMIO_QUEUE_DESC_LOW, queue.pages[DESC_PAGE]);
+    virtio_mmio_write_queue_address(base + VIRTIO_MMIO_QUEUE_DRIVER_LOW, queue.pages[AVAIL_PAGE]);
+    virtio_mmio_write_queue_address(base + VIRTIO_MMIO_QUEUE_DEVICE_LOW, queue.pages[USED_PAGE]);
 
     /* 写出 QueueReady 后，即使回读失败，也必须先复位才能回收页。 */
     queue.state = QUEUE_PUBLISHED;
@@ -291,7 +247,7 @@ bool virtio_mmio_start_block(struct memory_range window)
         virtio_mmio_stop_block();
         return false;
     }
-    status |= STATUS_DRIVER_OK;
+    status |= VIRTIO_STATUS_DRIVER_OK;
     mmio_write32(base + VIRTIO_MMIO_STATUS, status);
     if (mmio_read32(base + VIRTIO_MMIO_STATUS) != status) {
         virtio_mmio_stop_block();
@@ -304,7 +260,7 @@ fail:
     /* 尚未发布队列，已分配的页完全由驱动持有。 */
     free_queue_pages();
     status = mmio_read32(base + VIRTIO_MMIO_STATUS);
-    mmio_write32(base + VIRTIO_MMIO_STATUS, status | STATUS_FAILED);
+    mmio_write32(base + VIRTIO_MMIO_STATUS, status | VIRTIO_STATUS_FAILED);
     return false;
 }
 
@@ -343,7 +299,7 @@ static bool wait_for_completion(uint32_t expected_length)
     /* 配置变化时容量可能已过期，停止使用旧配置。 */
     if ((events & 2) || used->index != next || used->ring[slot].id != 0 ||
         used->ring[slot].length != expected_length ||
-        (mmio_read32(queue.base + VIRTIO_MMIO_STATUS) & (STATUS_DEVICE_NEEDS_RESET | STATUS_FAILED))) {
+        (mmio_read32(queue.base + VIRTIO_MMIO_STATUS) & (VIRTIO_STATUS_DEVICE_NEEDS_RESET | VIRTIO_STATUS_FAILED))) {
         goto abort;
     }
     queue.completed = next;

@@ -72,8 +72,8 @@
 
 #### 8.2 提取共享 MMIO 辅助并探测网卡
 
-- [ ] 从 [virtio_mmio.c](../../src/virtio_mmio.c) 提取窗口校验、寄存器偏移、设备复位、特性读写与队列地址写入等通用函数，保持现有块设备接口和语义不变。
-- [ ] 在 `src/virtio_net.c` 中探测 `VIRTIO_DEVICE_NET (1)` 与现代版本 `2`。在 `kernel_main()` 中与块设备并列初始化。
+- [x] 从 [virtio_mmio.c](../../src/virtio_mmio.c) 提取窗口校验、寄存器偏移、设备复位、特性读写与队列地址写入等通用函数，保持现有块设备接口和语义不变。
+- [x] 在 `src/virtio_net.c` 中探测 `VIRTIO_DEVICE_NET (1)` 与现代版本 `2`。在 `kernel_main()` 中与块设备并列初始化。
 - **验收**　扩展 [virtio_mmio.c](../../tests/virtio_mmio.c) 覆盖空槽、旧版设备、块设备与网卡共存时的选择顺序；`tests/storage.sh` 与 `tests/storage_persist.sh` 全部通过。
 
 #### 8.3 特性协商与 RX/TX 双队列初始化

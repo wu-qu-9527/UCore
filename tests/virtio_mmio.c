@@ -1,6 +1,7 @@
 #include "../src/arch/riscv/timer.h"
 #include "../src/arch/riscv/mmio.h"
 #include "../src/virtio_mmio.h"
+#include "../src/virtio_net.h"
 #include <assert.h>
 
 enum { MAGIC = 0x74726976 };
@@ -179,6 +180,11 @@ int main(void)
     windows.count = 6;
     assert(virtio_mmio_find_block(&windows) == 4);
     assert(reads[4] == 3 && reads[5] == 0);
+    for (size_t i = 0; i < 6; ++i) {
+        reads[i] = 0;
+    }
+    assert(virtio_mmio_find_net(&windows) == 3);
+    assert(reads[3] == 3 && reads[4] == 0);
     test_negotiation();
     return 0;
 }

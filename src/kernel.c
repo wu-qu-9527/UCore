@@ -7,6 +7,7 @@
 #include "page_pool.h"
 #include "task.h"
 #include "virtio_mmio.h"
+#include "virtio_net.h"
 #include "ucfs.h"
 #include "user_apps.h"
 #include "file_io.h"
@@ -85,11 +86,24 @@ static uintptr_t init_paging(const struct fdt_info *info, struct memory_map *mmi
     return root;
 }
 
+static void init_net(const struct fdt_info *info, const struct memory_map *mmio)
+{
+    size_t net = virtio_mmio_find_net(mmio);
+    if (net == mmio->count) {
+        kprintf("VirtIO net device absent\n");
+        return;
+    }
+    kprintf("VirtIO net device pa=0x%lx va=0x%lx\n",
+            (unsigned long)info->virtio_mmio.ranges[net].start,
+            (unsigned long)mmio->ranges[net].start);
+}
+
 static void init_devices(const struct fdt_info *info, const struct memory_map *mmio)
 {
     size_t disk = virtio_mmio_find_block(mmio);
     if (disk == mmio->count) {
         kprintf("VirtIO block device absent\n");
+        init_net(info, mmio);
         return;
     }
 
@@ -99,6 +113,7 @@ static void init_devices(const struct fdt_info *info, const struct memory_map *m
     struct virtio_block_info block;
     if (!virtio_mmio_negotiate_block(window, &block)) {
         kprintf("VirtIO block initialization failed\n");
+        init_net(info, mmio);
         return;
     }
     kprintf("VirtIO block sectors=%lu read_only=%u flush_offered=%u\n",
@@ -106,6 +121,7 @@ static void init_devices(const struct fdt_info *info, const struct memory_map *m
             (unsigned int)block.flush_offered);
     if (!virtio_mmio_start_block(window)) {
         kprintf("VirtIO block queue initialization failed\n");
+        init_net(info, mmio);
         return;
     }
     kprintf("VirtIO block queue ready\n");
@@ -119,6 +135,7 @@ static void init_devices(const struct fdt_info *info, const struct memory_map *m
     }
     kprintf("Storage probe passed\n");
 #endif
+    init_net(info, mmio);
 }
 
 void kernel_main(unsigned long hart_id, const void *dtb)
