@@ -6,4 +6,6 @@ cc -std=c11 -Wall -Wextra -O2 tests/net_checksum.c src/net/checksum.c -o build/t
 timeout 5 build/test-net_checksum
 cc -std=c11 -Wall -Wextra -O2 tests/net_eth.c src/net/eth.c -o build/test-net_eth
 timeout 5 build/test-net_eth
-echo "Net protocol tests passed: byteorder, checksum, and Ethernet II."
+cc -std=c11 -Wall -Wextra -O2 tests/net_arp.c src/net/arp.c src/net/eth.c -o build/test-net_arp
+timeout 5 build/test-net_arp
+echo "Net protocol tests passed: byteorder, checksum, Ethernet II, and ARP."

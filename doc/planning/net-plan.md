@@ -104,8 +104,8 @@
 
 #### 8.7 ARP 解析与缓存
 
-- [ ] 实现 `src/net/arp.c`：仅接受 Ethernet/IPv4（`htype=1, ptype=0x0800, hlen=6, plen=4`）；应答针对本机 IP 的 ARP Request；学习收到的 ARP Reply 及合法 Request 的源映射；按固定容量与超时时间维护缓存。
-- [ ] 提供下一跳解析接口：同子网直接解析目标 IP，跨子网解析网关 IP；未命中时发起 ARP Request 并有界重试。
+- [x] 实现 `src/net/arp.c`：仅接受 Ethernet/IPv4（`htype=1, ptype=0x0800, hlen=6, plen=4`）；应答针对本机 IP 的 ARP Request；学习收到的 ARP Reply 及合法 Request 的源映射；按固定容量与超时时间维护缓存。
+- [x] 提供下一跳解析接口：同子网直接解析目标 IP，跨子网解析网关 IP；未命中时发起 ARP Request 并有界重试。
 - **验收**　宿主机测试覆盖缓存命中/未命中/过期/驱逐、非本机请求忽略、畸形长度拒绝、广播 MAC 与零 IP 过滤。
 
 #### 8.8 IPv4 收发与校验
